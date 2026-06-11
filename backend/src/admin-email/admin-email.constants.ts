@@ -6,6 +6,7 @@ export const ADMIN_EMAIL_TEMPLATE_KEYS = [
   'copyedit-author-ready',
   'submission-submitted',
   'submission-decision',
+  'submission-under-review',
   'review-submitted',
   'review-invitation-accepted',
   'review-invitation-declined',
@@ -13,8 +14,7 @@ export const ADMIN_EMAIL_TEMPLATE_KEYS = [
   'role-invitation',
 ] as const;
 
-export type AdminEmailTemplateKey =
-  (typeof ADMIN_EMAIL_TEMPLATE_KEYS)[number];
+export type AdminEmailTemplateKey = (typeof ADMIN_EMAIL_TEMPLATE_KEYS)[number];
 
 export function isAdminEmailTemplateKey(
   key: string,
