@@ -651,7 +651,7 @@ export class SubmissionLifecycleService {
     }
     this.preSubmitAnalysis.assertReadyForPreSubmit(
       s,
-      sanitizeConstructorContent(s.constructorContent ?? null),
+      contentForDoc,
       presentation,
     );
     await this.assertReadyForSubmit(s, presentation);

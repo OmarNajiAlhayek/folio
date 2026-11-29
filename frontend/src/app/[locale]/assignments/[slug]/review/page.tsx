@@ -71,6 +71,8 @@ type AssignmentRow = {
   id: string;
   slug: string | null;
   status: string;
+  /** Review round this invitation belongs to (0 = first round). */
+  round?: number;
   assignedAt?: string;
   responseDueAt?: string | null;
   reviewDueAt?: string | null;
@@ -327,7 +329,7 @@ export default function ReviewFormPage() {
   async function removeReviewerFile(fileId: string) {
     setUploading(true);
     try {
-      await apiFetch(
+      await apiJson(
         `/assignments/${encodeURIComponent(slug)}/files/${encodeURIComponent(fileId)}`,
         { method: 'DELETE' },
       );
@@ -680,6 +682,12 @@ export default function ReviewFormPage() {
                 </span>
                 <span className="rounded-full border border-ink/15 bg-paper px-2.5 py-0.5 text-xs font-medium text-ink">
                   {statusLabel}
+                </span>
+                {/* Round badge — always visible so the reviewer knows which round they are on */}
+                <span className="rounded-full bg-ink/[0.06] dark:bg-white/[0.06] px-2.5 py-0.5 text-xs font-semibold text-ink/60 dark:text-white/60 tabular-nums">
+                  {t('reviewRoundBadge', {
+                    round: (assignment.round ?? 0) + 1,
+                  })}
                 </span>
               </div>
               {hasAnyAbstract ? (

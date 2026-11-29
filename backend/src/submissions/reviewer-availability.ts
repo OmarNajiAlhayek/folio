@@ -105,15 +105,22 @@ export function reviewerBlockReason(input: {
  * co-authorship, supervisor relationships are editorial judgement); it covers
  * the cases where the data is unambiguous.
  */
+export function submissionConflictOfInterest(
+  submission: Pick<Submission, 'authorId' | 'contributors'>,
+  user: Pick<User, 'id'> & { email?: string | null },
+): 'author' | 'contributor' | null {
+  if (submission.authorId === user.id) return 'author';
+  const userEmail = user.email?.trim().toLowerCase();
+  if (!userEmail) return null;
+  const isContributor = (submission.contributors ?? []).some(
+    (c) => c.email?.trim().toLowerCase() === userEmail,
+  );
+  return isContributor ? 'contributor' : null;
+}
+
 export function reviewerConflictOfInterest(
   submission: Pick<Submission, 'authorId' | 'contributors'>,
   reviewer: Pick<User, 'id' | 'email'>,
 ): 'author' | 'contributor' | null {
-  if (submission.authorId === reviewer.id) return 'author';
-  const reviewerEmail = reviewer.email?.trim().toLowerCase();
-  if (!reviewerEmail) return null;
-  const isContributor = (submission.contributors ?? []).some(
-    (c) => c.email?.trim().toLowerCase() === reviewerEmail,
-  );
-  return isContributor ? 'contributor' : null;
+  return submissionConflictOfInterest(submission, reviewer);
 }

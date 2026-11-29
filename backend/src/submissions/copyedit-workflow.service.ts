@@ -33,6 +33,7 @@ import {
   setPublishedManuscriptFile,
 } from './publish-public-files';
 import { claimStatusTransition } from './claim-status-transition';
+import { submissionConflictOfInterest } from './reviewer-availability';
 import { SubmissionAccessService } from './submission-access.service';
 import { SubmissionEventsService } from './submission-events.service';
 import { PublicationCatalogService } from './publication-catalog.service';
@@ -183,6 +184,13 @@ export class CopyeditWorkflowService {
         code: 'VALIDATION_ERROR',
       });
     }
+    if (submissionConflictOfInterest(submission, copyeditor)) {
+      throw new BadRequestException({
+        message:
+          'The submitting author or a listed contributor cannot copyedit their own manuscript',
+        code: 'COPYEDITOR_CONFLICT_OF_INTEREST',
+      });
+    }
     const slug = await this.nextCopyeditAssignmentSlug(submission.slug!);
 
     const pending: Notification[] = [];
@@ -285,7 +293,7 @@ export class CopyeditWorkflowService {
   ): Promise<Array<Record<string, unknown>>> {
     const sub = await this.access.getBySlugOrThrow(submissionSlug);
     this.access.assertEditorQueueSubmissionVisible(sub);
-    await this.access.assertCanRead(sub, user);
+    await this.access.assertStaffSubmissionScope(sub, user);
     const rows = await this.copyeditAssignmentsRepo.find({
       where: { submissionId: sub.id },
       relations: ['copyeditor', 'notes'],

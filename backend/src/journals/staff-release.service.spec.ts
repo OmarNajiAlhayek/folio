@@ -67,7 +67,12 @@ describe('StaffReleaseService', () => {
         },
         {
           provide: getRepositoryToken(Submission),
-          useValue: { find: submissionsFind },
+          useValue: {
+            find: submissionsFind,
+            manager: {
+              getRepository: () => ({ find: jest.fn().mockResolvedValue([]) }),
+            },
+          },
         },
         {
           provide: JournalMembershipService,
@@ -83,6 +88,18 @@ describe('StaffReleaseService', () => {
   });
 
   const paper = { id: 'paper-1', journalId: JOURNAL, sectionId: 'sec-1' };
+
+  it('reroutes past an author-chief to an eligible manager', async () => {
+    submissionsFind.mockResolvedValue([{ ...paper, authorId: 'chief-1' }]);
+    assignmentsFind.mockResolvedValue([{ id: 'a1', submissionId: paper.id }]);
+    listUserIdsForJournal.mockImplementation((_j: string, role: string) =>
+      Promise.resolve(role === ROLE_SLUGS.EDITOR ? ['chief-1'] : ['manager-1']),
+    );
+    await service.releaseUserFromJournals(USER, [JOURNAL], 'manager-1');
+    expect(assignmentsSave).toHaveBeenCalledWith([
+      expect.objectContaining({ sectionEditorId: 'manager-1' }),
+    ]);
+  });
 
   it('removes section links and open-paper assignments, then reroutes to the chief', async () => {
     submissionsFind.mockResolvedValue([paper]);

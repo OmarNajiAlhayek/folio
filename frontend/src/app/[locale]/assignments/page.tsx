@@ -23,6 +23,8 @@ type Row = {
   id: string;
   slug: string | null;
   status: string;
+  /** Review round this invitation belongs to (0 = first round). */
+  round?: number;
   assignedAt?: string;
   submission?: { id: string; title: string; status: string };
 };
@@ -248,6 +250,7 @@ export default function AssignmentsPage() {
                         title={a.submission?.title ?? t('submissionFallback')}
                         assignmentStatus={a.status}
                         submissionStatus={a.submission?.status ?? ''}
+                        round={a.round ?? 0}
                         assignedAt={a.assignedAt}
                         locale={locale}
                         tAssign={t}
