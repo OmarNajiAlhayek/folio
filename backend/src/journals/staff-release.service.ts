@@ -6,10 +6,11 @@ import { JournalSection } from '../entities/journal-section.entity';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
 import { SectionEditorLink } from '../entities/section-editor.entity';
 import { Submission } from '../entities/submission.entity';
+import { User } from '../entities/user.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
 import { JournalMembershipService } from './journal-membership.service';
-import { resolveRouteTargets } from './route-targets';
+import { nonConflictedStaffIds, resolveRouteTargets } from './route-targets';
 
 /** Papers still moving through the workflow. Published and closed ones keep their history. */
 const OPEN_STATUSES = [
@@ -109,7 +110,7 @@ export class StaffReleaseService {
 
       const papers = await this.submissionsRepo.find({
         where: { journalId, status: In(OPEN_STATUSES) },
-        select: ['id', 'journalId', 'sectionId'],
+        select: ['id', 'journalId', 'sectionId', 'authorId', 'contributors'],
       });
       if (papers.length === 0) continue;
       const mine = await this.assignmentsRepo.find({
@@ -130,7 +131,16 @@ export class StaffReleaseService {
         });
         if (left > 0) continue;
         const targets = await resolveRouteTargets(
-          { linksRepo: this.linksRepo, memberships: this.memberships },
+          {
+            linksRepo: this.linksRepo,
+            memberships: this.memberships,
+            eligibleIds: (ids) =>
+              nonConflictedStaffIds(
+                this.submissionsRepo.manager.getRepository(User),
+                paper,
+                ids,
+              ),
+          },
           paper,
         );
         if (targets.length === 0) continue;

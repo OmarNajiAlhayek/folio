@@ -5,6 +5,7 @@ import { JournalSection } from '../entities/journal-section.entity';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
 import { SectionEditorLink } from '../entities/section-editor.entity';
 import { Submission } from '../entities/submission.entity';
+import { User } from '../entities/user.entity';
 import { JournalMembershipService } from '../journals/journal-membership.service';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
 import { SubmissionRoutingService } from './submission-routing.service';
@@ -17,11 +18,13 @@ describe('SubmissionRoutingService', () => {
   let filterStaffUserIdsInJournal: jest.Mock;
   let assignmentsFind: jest.Mock;
   let saved: unknown[];
+  let usersFind: jest.Mock;
 
   const submission = {
     id: 'sub-1',
     journalId: 'journal-econj',
     sectionId: 'section-reviews',
+    authorId: 'author-1',
   } as Submission;
 
   beforeEach(async () => {
@@ -36,6 +39,7 @@ describe('SubmissionRoutingService', () => {
       .mockImplementation((ids: string[]) => Promise.resolve(ids));
     assignmentsFind = jest.fn().mockResolvedValue([]);
     saved = [];
+    usersFind = jest.fn().mockResolvedValue([]);
     const moduleRef = await Test.createTestingModule({
       providers: [
         SubmissionRoutingService,
@@ -49,9 +53,12 @@ describe('SubmissionRoutingService', () => {
           useValue: {
             find: assignmentsFind,
             manager: {
-              getRepository: () => ({
-                findOne: jest.fn().mockResolvedValue(submission),
-              }),
+              getRepository: (entity: unknown) =>
+                entity === User
+                  ? { find: usersFind }
+                  : {
+                      findOne: jest.fn().mockResolvedValue(submission),
+                    },
             },
           },
         },
@@ -70,14 +77,17 @@ describe('SubmissionRoutingService', () => {
 
   function em(): EntityManager {
     return {
-      getRepository: () => ({
-        find: jest.fn().mockResolvedValue([]),
-        create: (row: unknown) => row,
-        save: jest.fn((rows: unknown[]) => {
-          saved = rows;
-          return Promise.resolve(rows);
-        }),
-      }),
+      getRepository: (entity: unknown) =>
+        entity === User
+          ? { find: usersFind }
+          : {
+              find: jest.fn().mockResolvedValue([]),
+              create: (row: unknown) => row,
+              save: jest.fn((rows: unknown[]) => {
+                saved = rows;
+                return Promise.resolve(rows);
+              }),
+            },
     } as unknown as EntityManager;
   }
 
@@ -192,5 +202,77 @@ describe('SubmissionRoutingService', () => {
       service.routeOnSubmit(em(), submission, 'author-1'),
     ).resolves.toEqual([]);
     expect(saved).toEqual([]);
+  });
+
+  it('falls back to the chief when the only linked editor is the author', async () => {
+    linksFind.mockResolvedValue([
+      { userId: 'author-1', canRecordDecision: true },
+    ]);
+    listUserIdsForJournal.mockImplementation((_journal: string, role: string) =>
+      Promise.resolve(role === ROLE_SLUGS.EDITOR ? ['chief-1'] : []),
+    );
+    await expect(
+      service.routeOnSubmit(em(), submission, 'author-1'),
+    ).resolves.toEqual(['chief-1']);
+  });
+
+  it('falls back to the manager when the chief is the author', async () => {
+    listUserIdsForJournal.mockImplementation((_journal: string, role: string) =>
+      Promise.resolve(
+        role === ROLE_SLUGS.EDITOR ? ['author-1'] : ['manager-1'],
+      ),
+    );
+    await expect(
+      service.routeOnSubmit(em(), submission, 'author-1'),
+    ).resolves.toEqual(['manager-1']);
+  });
+
+  it('excludes contributors before choosing a fallback', async () => {
+    linksFind.mockResolvedValue([
+      { userId: 'coauthor', canRecordDecision: true },
+    ]);
+    listUserIdsForJournal.mockImplementation((_journal: string, role: string) =>
+      Promise.resolve(role === ROLE_SLUGS.EDITOR ? ['chief-1'] : []),
+    );
+    usersFind.mockResolvedValue([
+      { id: 'coauthor', email: 'COAUTHOR@example.com' },
+      { id: 'chief-1', email: 'chief@example.com' },
+    ]);
+    const paper = {
+      ...submission,
+      contributors: [{ email: ' coauthor@example.com ' }],
+    } as Submission;
+    await expect(
+      service.routeOnSubmit(em(), paper, 'author-1'),
+    ).resolves.toEqual(['chief-1']);
+  });
+
+  it('does not send workflow messages to author or contributor assignees', async () => {
+    assignmentsFind.mockResolvedValue(
+      ['author-1', 'coauthor', 'chief-1'].map((sectionEditorId) => ({
+        sectionEditorId,
+      })),
+    );
+    usersFind.mockResolvedValue([
+      { id: 'coauthor', email: 'coauthor@example.com' },
+      { id: 'chief-1', email: 'chief@example.com' },
+    ]);
+    const paper = {
+      ...submission,
+      contributors: [{ email: 'coauthor@example.com' }],
+    };
+    const repo = (
+      service as unknown as {
+        assignmentsRepo: { manager: { getRepository: jest.Mock } };
+      }
+    ).assignmentsRepo;
+    repo.manager.getRepository = jest.fn((entity: unknown) =>
+      entity === User
+        ? { find: usersFind }
+        : { findOne: jest.fn().mockResolvedValue(paper) },
+    );
+    await expect(service.assigneeIds(submission.id)).resolves.toEqual([
+      'chief-1',
+    ]);
   });
 });

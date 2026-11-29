@@ -298,7 +298,6 @@ export function SubmissionQueueRow({
                 {t('updatedLabel', { date: dateStr })}
               </span>
             ) : null}
-
           </div>
 
           <span className="inline-flex items-center gap-1 font-semibold text-accent opacity-80 transition group-hover:opacity-100 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 select-none">
@@ -316,6 +315,8 @@ type AssignmentQueueRowProps = {
   title: string;
   assignmentStatus: string;
   submissionStatus: string;
+  /** Review round this invitation belongs to (0 = first round, displayed as "Round 1"). */
+  round?: number;
   assignedAt?: string;
   locale: string;
   tAssign: AssignmentsListTranslator;
@@ -326,6 +327,7 @@ function AssignmentQueueRowInner({
   title,
   assignmentStatus,
   submissionStatus,
+  round = 0,
   assignedAt,
   locale,
   tAssign,
@@ -357,6 +359,10 @@ function AssignmentQueueRowInner({
           {title}
         </span>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* Round pill — always visible so reviewers know which round they're in */}
+          <span className="rounded-full bg-ink/[0.06] dark:bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-ink/60 dark:text-white/60 tabular-nums">
+            {tAssign('reviewRoundLabel', { round: round + 1 })}
+          </span>
           <span className={assignmentStatusPillClass(assignmentStatus)}>
             {assignLabel}
           </span>
@@ -404,6 +410,7 @@ export function AssignmentQueueRow({
   title,
   assignmentStatus,
   submissionStatus,
+  round = 0,
   assignedAt,
   locale,
   tAssign,
@@ -419,6 +426,7 @@ export function AssignmentQueueRow({
       title={title}
       assignmentStatus={assignmentStatus}
       submissionStatus={submissionStatus}
+      round={round}
       assignedAt={assignedAt}
       locale={locale}
       tAssign={tAssign}

@@ -239,6 +239,24 @@ describe('SubmissionsService access (draft vs editor queue)', () => {
   });
 
   describe('listAssignments', () => {
+    it.each(['author', 'contributor'])(
+      'denies a conflicted %s with editorial permissions',
+      async (conflict) => {
+        const paper = {
+          ...submittedSubmission,
+          contributors: [{ email: editorUser.email }],
+        } as Submission;
+        submissionsRepo.findOne.mockResolvedValue(paper);
+        const caller =
+          conflict === 'author'
+            ? { ...editorUser, sub: paper.authorId }
+            : editorUser;
+        await expect(
+          service.listAssignments(paper.slug!, caller),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(assignmentsRepo.find).not.toHaveBeenCalled();
+      },
+    );
     it('denies listing assignments on a draft', async () => {
       jest
         .spyOn(service, 'getBySlugOrThrow')
@@ -252,6 +270,24 @@ describe('SubmissionsService access (draft vs editor queue)', () => {
   });
 
   describe('listCopyeditAssignments', () => {
+    it.each(['author', 'contributor'])(
+      'denies a conflicted %s access to editor-only notes',
+      async (conflict) => {
+        const paper = {
+          ...submittedSubmission,
+          contributors: [{ email: editorUser.email }],
+        } as Submission;
+        submissionsRepo.findOne.mockResolvedValue(paper);
+        const caller =
+          conflict === 'author'
+            ? { ...editorUser, sub: paper.authorId }
+            : editorUser;
+        await expect(
+          service.listCopyeditAssignments(paper.slug!, caller),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(copyeditAssignmentsRepo.find).not.toHaveBeenCalled();
+      },
+    );
     it('denies listing copyedit assignments on a draft', async () => {
       jest
         .spyOn(service, 'getBySlugOrThrow')

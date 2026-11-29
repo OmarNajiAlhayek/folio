@@ -472,6 +472,7 @@ export default function SubmissionDetailPage() {
     null,
   );
   const [clearConstructorOpen, setClearConstructorOpen] = useState(false);
+  const [retractConfirmOpen, setRetractConfirmOpen] = useState(false);
   const [reviewPresentation, setReviewPresentation] =
     useState<ReviewManuscriptPresentation>({
       presentUploaded: true,
@@ -841,7 +842,6 @@ export default function SubmissionDetailPage() {
 
   async function retractSubmission() {
     if (!sub) return;
-    if (!confirm(t('retractConfirm'))) return;
     setBusy(true);
     try {
       await apiJson(`/submissions/${encodeURIComponent(sub.slug)}/retract`, {
@@ -1234,14 +1234,26 @@ export default function SubmissionDetailPage() {
 
   let completedSteps = 0;
   const totalSteps = 3;
-  if (hasTitle) completedSteps++;
-  if (hasAbstract) completedSteps++;
+  if (hasTitle && hasAbstract) completedSteps++;
+  if (sub.titleAr?.trim() && sub.abstractAr?.trim()) completedSteps++;
   if (hasManuscript) completedSteps++;
 
   const progressPercent = Math.round((completedSteps / totalSteps) * 100);
 
   return (
     <main className={mainShellCls}>
+      <ConfirmDialog
+        open={retractConfirmOpen}
+        onOpenChange={(open) => {
+          if (!open) setRetractConfirmOpen(false);
+        }}
+        title={t('retractButton')}
+        description={t('retractConfirm')}
+        cancelLabel={tManuscript('cancel')}
+        confirmLabel={t('retractButton')}
+        onConfirm={() => void retractSubmission()}
+        confirmDisabled={busy}
+      />
       <ConfirmDialog
         open={pendingRemoveFileId != null}
         onOpenChange={(open) => {
@@ -1608,7 +1620,9 @@ export default function SubmissionDetailPage() {
                         </label>
                       </div>
                     </FileDropZone>
-                    {authorFiles.some((f) => visibleFileKind(f.kind) === kind) ? (
+                    {authorFiles.some(
+                      (f) => visibleFileKind(f.kind) === kind,
+                    ) ? (
                       <ul className="mt-3 divide-y divide-ink/[0.05] dark:divide-white/[0.05]">
                         {authorFiles
                           .filter((f) => visibleFileKind(f.kind) === kind)
@@ -2091,7 +2105,6 @@ export default function SubmissionDetailPage() {
                       </p>
                     </div>
                   </li>
-
                 </ul>
 
                 {/* Submit Section inside Checklist */}
@@ -2198,7 +2211,7 @@ export default function SubmissionDetailPage() {
                     <Button
                       variant="danger-soft"
                       disabled={busy}
-                      onClick={() => void retractSubmission()}
+                      onClick={() => setRetractConfirmOpen(true)}
                       className="w-full text-xs font-bold"
                     >
                       {t('retractButton')}
@@ -2532,15 +2545,11 @@ export default function SubmissionDetailPage() {
                               {name}
                             </button>
                             <div className="flex items-center gap-1.5">
-                              {editorAssignmentRows.some(
-                                (x) => (x.round ?? 0) > 0,
-                              ) && (
-                                <span className="rounded-full bg-ink/[0.06] px-2 py-0.5 text-[10px] font-semibold text-ink/60">
-                                  {t('reviewRoundLabel', {
-                                    round: (a.round ?? 0) + 1,
-                                  })}
-                                </span>
-                              )}
+                              <span className="rounded-full bg-ink/[0.06] px-2 py-0.5 text-[10px] font-semibold text-ink/60">
+                                {t('reviewRoundLabel', {
+                                  round: (a.round ?? 0) + 1,
+                                })}
+                              </span>
                               {reviewForAssignment && (
                                 <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">
                                   {recommendationLabel(

@@ -56,9 +56,10 @@ import {
   translatedZodResolver,
 } from '@/lib/validation';
 
-type MetadataPayload = z.infer<typeof createSubmissionSchema>;
 import { SubmissionJournalPicker } from '@/components/submission-journal-picker';
 import { SubmissionSectionPicker } from '@/components/submission-section-picker';
+
+type MetadataPayload = z.infer<typeof createSubmissionSchema>;
 
 export type ContributorRow = {
   fullName: string;
@@ -99,7 +100,7 @@ export const FILE_KIND_ORDER = [
 export type SubmissionFileKind = (typeof FILE_KIND_ORDER)[number]['kind'];
 
 /** File upload rows for the submission detail page (all kinds, including manuscript). */
-export function fileKindsForSubmissionDetail(_isConstructor?: boolean) {
+export function fileKindsForSubmissionDetail() {
   return [...FILE_KIND_ORDER];
 }
 
@@ -593,10 +594,11 @@ export const SubmissionMetadataForm = forwardRef<
     const wasCorresponding = contributors[idx]?.isCorresponding;
     remove(idx);
     if (wasCorresponding) {
-      const after = watch('contributors');
-      after.forEach((_, i) => {
-        setValue(`contributors.${i}.isCorresponding`, i === 0);
-      });
+      contributors
+        .filter((_, i) => i !== idx)
+        .forEach((_, i) => {
+          setValue(`contributors.${i}.isCorresponding`, i === 0);
+        });
     }
   }
 
@@ -756,8 +758,10 @@ export const SubmissionMetadataForm = forwardRef<
             'abstractAr',
           ] as const) {
             const err = getFieldState(name).error?.message;
-            if (err) setFirst(String(err));
-            fieldErrors.add(schemaFieldToUiErrorKey(name));
+            if (err) {
+              setFirst(String(err));
+              fieldErrors.add(schemaFieldToUiErrorKey(name));
+            }
           }
         }
       }
@@ -978,9 +982,7 @@ export const SubmissionMetadataForm = forwardRef<
                   <SubmissionJournalPicker
                     value={field.value}
                     onChange={(v) => {
-                      field.onChange(v);
-                      setValue('sectionId', '');
-                      clearFormErr('journalId');
+                      setJournalId(v);
                     }}
                     disabled={!canEdit || lockJournalSection}
                     invalid={hasErr('journalId')}
@@ -1498,10 +1500,6 @@ export function SubmissionMetadataDisplay({
 }: {
   initial: MetadataDisplayInitial;
 }) {
-  return <MetadataReadonly initial={initial} />;
-}
-
-function MetadataReadonly({ initial }: { initial: MetadataDisplayInitial }) {
   const t = useTranslations('SubmissionWorkflow');
   const tKey = t as unknown as (k: string) => string;
   const typeLabel =

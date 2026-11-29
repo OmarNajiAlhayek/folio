@@ -19,6 +19,8 @@ type AssignmentRow = {
   id: string;
   slug: string | null;
   status: string;
+  /** Review round this invitation belongs to (0 = first round). */
+  round?: number;
   assignedAt?: string;
   responseDueAt?: string | null;
   reviewDueAt?: string | null;
@@ -302,6 +304,17 @@ export default function AssignmentInvitePage() {
               {t('scheduleSection')}
             </h2>
             <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* Review round — always show so reviewers know which round they're being invited to */}
+              <div className="rounded-lg bg-ink/3 px-4 py-3 sm:col-span-2">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+                  {t('reviewRound')}
+                </dt>
+                <dd className="mt-1 text-sm font-medium text-ink">
+                  {t('reviewRoundValue', {
+                    round: (assignment.round ?? 0) + 1,
+                  })}
+                </dd>
+              </div>
               <div className="rounded-lg bg-ink/3 px-4 py-3">
                 <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
                   {t('responseDue')}

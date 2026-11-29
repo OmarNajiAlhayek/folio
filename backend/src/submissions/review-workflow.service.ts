@@ -556,7 +556,7 @@ export class ReviewWorkflowService {
   ): Promise<Array<Record<string, unknown>>> {
     const sub = await this.access.getBySlugOrThrow(submissionSlug);
     this.access.assertEditorQueueSubmissionVisible(sub);
-    await this.access.assertCanRead(sub, user);
+    await this.access.assertStaffSubmissionScope(sub, user);
     const rows = await this.assignmentsRepo.find({
       where: { submissionId: sub.id },
       relations: ['reviewer'],
@@ -572,6 +572,8 @@ export class ReviewWorkflowService {
       id: a.id,
       slug: a.slug,
       status: a.status,
+      /** Review round this invitation belongs to (0 = first round). */
+      round: a.round ?? 0,
       assignedAt: a.assignedAt,
       responseDueAt: a.responseDueAt ?? null,
       reviewDueAt: a.reviewDueAt ?? null,

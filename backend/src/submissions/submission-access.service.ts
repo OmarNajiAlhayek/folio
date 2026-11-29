@@ -21,6 +21,7 @@ import { PERMISSION_SLUGS, ROLE_SLUGS } from '../rbac/permission-slugs';
 import { submissionToViewerJson } from './submission-response.mapper';
 import type { SubmissionViewerRole } from './submission-viewer-role';
 import { REVIEW_CONFIGURATION_STATUSES } from './submission-workflow.constants';
+import { submissionConflictOfInterest } from './reviewer-availability';
 
 const JOURNAL_OUT_OF_SCOPE = 'JOURNAL_OUT_OF_SCOPE';
 
@@ -54,12 +55,30 @@ export class SubmissionAccessService {
     return hasPermission(user, slug);
   }
 
+  /** True when the caller is the submitting author or a listed contributor. */
+  private isSubmissionAuthorOrContributor(
+    submission: Submission,
+    user: RequestUser,
+  ): boolean {
+    return (
+      submissionConflictOfInterest(submission, {
+        id: user.sub,
+        email: user.email,
+      }) !== null
+    );
+  }
+
   viewerRole(submission: Submission, user: RequestUser): SubmissionViewerRole {
-    if (this.hasPerm(user, PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE)) {
-      return 'editor';
-    }
+    // Always treat the submitting author as 'author' on their own paper, even
+    // if they also hold editor/section-editor/copyeditor/reviewer roles.
     if (submission.authorId === user.sub) {
       return 'author';
+    }
+    if (
+      !this.isSubmissionAuthorOrContributor(submission, user) &&
+      this.hasPerm(user, PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE)
+    ) {
+      return 'editor';
     }
     if (
       this.hasPerm(user, PERMISSION_SLUGS.COPYEDIT_SUBMIT_NOTE) &&
@@ -67,7 +86,10 @@ export class SubmissionAccessService {
     ) {
       return 'copyeditor';
     }
-    if (this.hasPerm(user, PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE)) {
+    if (
+      !this.isSubmissionAuthorOrContributor(submission, user) &&
+      this.hasPerm(user, PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE)
+    ) {
       return 'section_editor';
     }
     return 'reviewer';
@@ -95,6 +117,12 @@ export class SubmissionAccessService {
     submission: Submission,
     user: RequestUser,
   ): Promise<void> {
+    if (this.isSubmissionAuthorOrContributor(submission, user)) {
+      throw new ForbiddenException({
+        message: 'You cannot perform editorial actions on your own submission',
+        code: 'AUTHOR_CONFLICT_OF_INTEREST',
+      });
+    }
     if (await this.staffSubmissionInScope(submission, user)) return;
     throw new ForbiddenException({
       message: 'This submission is outside your journal scope',
@@ -106,8 +134,13 @@ export class SubmissionAccessService {
     submission: Submission,
     user: RequestUser,
   ): Promise<void> {
+    // The submitting author can always read their own submission (including drafts),
+    // even if they also hold editor/section-editor roles.
+    if (submission.authorId === user.sub) {
+      return;
+    }
     // Out-of-scope editors still fall through, so an editor who is also the
-    // author, the assigned reviewer, or the assigned copyeditor keeps that path.
+    // assigned reviewer or the assigned copyeditor keeps that path.
     let editorOutOfScope: ForbiddenException | null = null;
     if (this.hasPerm(user, PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE)) {
       this.assertEditorQueueSubmissionVisible(submission);
@@ -118,9 +151,6 @@ export class SubmissionAccessService {
         if (!isJournalOutOfScope(err)) throw err;
         editorOutOfScope = err;
       }
-    }
-    if (submission.authorId === user.sub) {
-      return;
     }
     const assigned = await this.assignmentsRepo.exists({
       where: {
@@ -201,6 +231,7 @@ export class SubmissionAccessService {
     submission: Submission,
     user: RequestUser,
   ): Promise<boolean> {
+    if (this.isSubmissionAuthorOrContributor(submission, user)) return false;
     if (!submission.journalId) return false;
     if (user.roleSlugs.includes(ROLE_SLUGS.EDITOR)) {
       const chiefs = await this.journalMemberships.listJournalIdsForUser(
@@ -270,6 +301,7 @@ export class SubmissionAccessService {
     submission: Submission,
     user: RequestUser,
   ): Promise<boolean> {
+    if (this.isSubmissionAuthorOrContributor(submission, user)) return false;
     if (!submission.journalId) return false;
     const journalIds = await this.editorQueueJournalIds(user);
     if (journalIds.includes(submission.journalId)) return true;

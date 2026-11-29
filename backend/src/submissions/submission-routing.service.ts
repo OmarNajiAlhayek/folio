@@ -5,8 +5,12 @@ import { JournalSection } from '../entities/journal-section.entity';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
 import { SectionEditorLink } from '../entities/section-editor.entity';
 import { Submission } from '../entities/submission.entity';
+import { User } from '../entities/user.entity';
 import { JournalMembershipService } from '../journals/journal-membership.service';
-import { resolveRouteTargets } from '../journals/route-targets';
+import {
+  nonConflictedStaffIds,
+  resolveRouteTargets,
+} from '../journals/route-targets';
 
 /**
  * Who a new submission is handed to, in OJS order:
@@ -79,14 +83,18 @@ export class SubmissionRoutingService {
       where: { submissionId: submission.id },
       select: ['sectionEditorId'],
     });
-    const seated = await this.memberships.filterStaffUserIdsInJournal(
-      existing.map((row) => row.sectionEditorId),
-      submission.journalId,
+    const seated = await nonConflictedStaffIds(
+      em.getRepository(User),
+      submission,
+      await this.memberships.filterStaffUserIdsInJournal(
+        existing.map((row) => row.sectionEditorId),
+        submission.journalId,
+      ),
     );
     if (seated.length > 0) {
       return seated;
     }
-    const targets = await this.targetsFor(submission);
+    const targets = await this.targetsFor(submission, em);
     if (targets.length === 0) return [];
     await repo.save(
       targets.map((target) =>
@@ -115,17 +123,29 @@ export class SubmissionRoutingService {
     if (rows.length === 0) return [];
     const submission = await this.assignmentsRepo.manager
       .getRepository(Submission)
-      .findOne({ where: { id: submissionId }, select: ['id', 'journalId'] });
+      .findOne({
+        where: { id: submissionId },
+        select: ['id', 'journalId', 'authorId', 'contributors'],
+      });
     if (!submission) return [];
-    return this.memberships.filterStaffUserIdsInJournal(
-      rows.map((row) => row.sectionEditorId),
-      submission.journalId,
+    return nonConflictedStaffIds(
+      this.assignmentsRepo.manager.getRepository(User),
+      submission,
+      await this.memberships.filterStaffUserIdsInJournal(
+        rows.map((row) => row.sectionEditorId),
+        submission.journalId,
+      ),
     );
   }
 
-  private targetsFor(submission: Submission) {
+  private targetsFor(submission: Submission, em: EntityManager) {
     return resolveRouteTargets(
-      { linksRepo: this.linksRepo, memberships: this.memberships },
+      {
+        linksRepo: this.linksRepo,
+        memberships: this.memberships,
+        eligibleIds: (ids) =>
+          nonConflictedStaffIds(em.getRepository(User), submission, ids),
+      },
       submission,
     );
   }

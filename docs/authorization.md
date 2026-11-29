@@ -44,6 +44,19 @@ narrows it.
   University changes editors-in-chief yearly and enters them itself, so this is
   the handover step.
 
+## Author and contributor conflicts
+
+Submitting authors retain access to their own manuscript through the author
+view, including when they also hold editorial roles. Staff-only reviewer and
+copyeditor rosters require editorial scope and reject authors and listed
+contributors; ordinary manuscript read access does not grant roster access.
+Contributor conflicts match trimmed, case-insensitive email addresses.
+
+Automatic routing excludes conflicted staff before choosing each fallback:
+section editors, editor-in-chief, then journal manager. The same exclusions
+apply when reusing assignments, rerouting after staff removal, and selecting
+workflow notification recipients.
+
 ## Journal metadata
 
 Titles, ISSNs and aims and scope are edited in the app (`PATCH /journals/:slug`,
