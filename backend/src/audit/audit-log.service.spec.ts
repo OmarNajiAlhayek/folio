@@ -131,3 +131,97 @@ describe('AuditLogService.purgeOlderThanRetention', () => {
     });
   });
 });
+
+describe('AuditLogService.findHandovers', () => {
+  it('returns paginated handover records mapped with journal and actor details', async () => {
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce([{ total: '1' }])
+      .mockResolvedValueOnce([
+        {
+          id: '7',
+          recorded_at: new Date('2026-11-29T18:00:00.000Z'),
+          journal_id: 'j-1',
+          journal_slug: 'econj',
+          journal_title_en: 'Economics',
+          journal_title_ar: 'الاقتصاد',
+          actor_id: 'sys-1',
+          actor_display_name: 'System Admin',
+          actor_email: 'system@folio.local',
+          previous_manager_id: 'jm-1',
+          previous_manager_display_name: 'Old Manager',
+          previous_manager_email: 'old@folio.local',
+          new_manager_id: 'jm-2',
+          new_manager_display_name: 'New Manager',
+          new_manager_email: 'new@folio.local',
+        },
+      ]);
+    const ds = {
+      getRepository: jest.fn(),
+      query,
+    } as unknown as DataSource;
+    const svc = new AuditLogService(ds, makeConfig('90'));
+
+    const result = await svc.findHandovers({
+      journalSlug: 'econj',
+      page: 1,
+      limit: 10,
+    });
+
+    expect(result).toEqual({
+      total: 1,
+      page: 1,
+      limit: 10,
+      items: [
+        {
+          id: '7',
+          recordedAt: '2026-11-29T18:00:00.000Z',
+          journal: {
+            id: 'j-1',
+            slug: 'econj',
+            titleEn: 'Economics',
+            titleAr: 'الاقتصاد',
+          },
+          actor: {
+            id: 'sys-1',
+            displayName: 'System Admin',
+            email: 'system@folio.local',
+          },
+          previousManager: {
+            id: 'jm-1',
+            displayName: 'Old Manager',
+            email: 'old@folio.local',
+          },
+          newManager: {
+            id: 'jm-2',
+            displayName: 'New Manager',
+            email: 'new@folio.local',
+          },
+        },
+      ],
+    });
+    expect(query).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('WHERE j.slug = $1'),
+      ['econj'],
+    );
+    expect(query).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('LIMIT $2 OFFSET $3'),
+      ['econj', 10, 0],
+    );
+  });
+
+  it('returns empty items without issuing detail query when count is zero', async () => {
+    const query = jest.fn().mockResolvedValueOnce([{ total: '0' }]);
+    const ds = {
+      getRepository: jest.fn(),
+      query,
+    } as unknown as DataSource;
+    const svc = new AuditLogService(ds, makeConfig('90'));
+
+    const result = await svc.findHandovers({ page: 2, limit: 20 });
+    expect(result).toEqual({ items: [], total: 0, page: 2, limit: 20 });
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+});

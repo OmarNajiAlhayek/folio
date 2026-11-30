@@ -226,12 +226,13 @@ export const updateUserRolesSchema = z
     (v) =>
       (v.roleSlugs !== undefined) !==
       (v.add !== undefined || v.remove !== undefined),
-    { message: "Send either roleSlugs, or add and/or remove" },
+    { message: 'Send either roleSlugs, or add and/or remove' },
   );
 
 /** backend/src/users/dto/create-role-invitation.dto.ts */
 export const createRoleInvitationSchema = z.object({
   roleSlug: z.enum(['editor', 'journal_manager', 'section_editor']),
+  journalSlug: z.string().trim().min(1).max(40),
 });
 
 /** backend/src/submissions/dto/assign-reviewer.dto.ts */

@@ -27,6 +27,7 @@ import {
 } from './seed/accounts';
 import {
   seedReviewerMemberships,
+  seedJournalSections,
   seedSubmissionSections,
 } from './seed/sections';
 import type { SeedContext } from './seed/context';
@@ -86,6 +87,11 @@ async function run() {
   const journalStaff = await seedJournalEditors({ ctx, press });
   await seedJournalManagers({ ctx, press });
   await seedReviewerMemberships(dataSource, press, accounts.reviewers);
+  await seedJournalSections(
+    dataSource,
+    press,
+    journalStaff.sectionEditorBySlug,
+  );
   const editors = requireSeedEditors(journalStaff);
 
   await seedWorkflowSamples({
@@ -93,6 +99,7 @@ async function run() {
     author: accounts.author,
     authorReq: accounts.authorReq,
     reviewer: accounts.reviewer,
+    regionalReviewer: accounts.reviewers[1],
     copyeditor: accounts.copyeditor,
     press,
     editors,
@@ -102,7 +109,6 @@ async function run() {
     author: accounts.author,
     authorReq: accounts.authorReq,
     copyeditor: accounts.copyeditor,
-    copyeditorReq: accounts.copyeditorReq,
     press,
     editors,
   });
@@ -112,11 +118,7 @@ async function run() {
     press.journalsBySlug,
     press.publishedIssueByJournalId,
   );
-  await seedSubmissionSections(
-    dataSource,
-    press,
-    journalStaff.sectionEditorBySlug,
-  );
+  await seedSubmissionSections(dataSource);
 
   if (
     process.env.SEED_PERF_FIXTURES !== '1' &&

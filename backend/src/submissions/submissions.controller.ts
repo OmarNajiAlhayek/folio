@@ -146,6 +146,7 @@ export class SubmissionsController {
   /** Journals the author picker offers. Declared before `:slug`. */
   @Get('journal-options')
   @Permissions(
+    PERMISSION_SLUGS.USERS_MANAGE_ROLES,
     PERMISSION_SLUGS.SUBMISSION_MANAGE_OWN,
     PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
   )
@@ -441,11 +442,7 @@ export class SubmissionsController {
     @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
     @CurrentUser() user: RequestUser,
   ) {
-    return this.submissionsService.unassignCopyeditor(
-      slug,
-      assignmentId,
-      user,
-    );
+    return this.submissionsService.unassignCopyeditor(slug, assignmentId, user);
   }
 
   @Get(':slug/copyedit-assignments')
@@ -486,7 +483,12 @@ export class SubmissionsController {
     @CurrentUser() user: RequestUser,
     @Body() dto: PublishSubmissionDto,
   ) {
-    return this.submissionsService.publishSubmission(slug, user, dto.issueId);
+    return this.submissionsService.publishSubmission(
+      slug,
+      user,
+      dto.issueId,
+      dto.fileId,
+    );
   }
 
   @Post(':slug/retract')

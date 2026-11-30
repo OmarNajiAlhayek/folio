@@ -38,7 +38,6 @@ import { DocxGeneratorService } from './docx-generator.service';
 import { DocxImportService } from './docx-import.service';
 import { EquationRenderService } from './equation-render.service';
 import { EquationOmmlService } from './equation-omml.service';
-import { ConstructorCollabGateway } from './constructor-collab.gateway';
 import { LanguageToolService } from './language-tool.service';
 import { RemindersService } from './reminders.service';
 import { SectionEditorWorkflowService } from './section-editor-workflow.service';
@@ -109,7 +108,6 @@ import { AuthModule } from '../auth/auth.module';
     DocxImportService,
     EquationRenderService,
     EquationOmmlService,
-    ConstructorCollabGateway,
     LanguageToolService,
     SectionEditorWorkflowService,
     SubmissionRoutingService,

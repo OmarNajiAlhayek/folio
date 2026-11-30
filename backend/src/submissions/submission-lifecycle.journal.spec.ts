@@ -58,7 +58,17 @@ describe('SubmissionLifecycleService journal selection', () => {
 
     const moduleRef = await Test.createTestingModule({
       providers: submissionsServiceTestProviders({
-        submissionsRepo,
+        submissionsRepo: {
+          ...submissionsRepo,
+          findOne: (...args: unknown[]) =>
+            (submissionsRepo.findOne as (...a: unknown[]) => Promise<unknown>)(
+              ...args,
+            ),
+          manager: {
+            transaction: (run: (em: unknown) => Promise<unknown>) =>
+              run({ getRepository: () => submissionsRepo }),
+          },
+        },
         journalDirectoryService: {
           listOptions: jest.fn().mockResolvedValue([]),
           assertSubmittableJournal,
@@ -106,6 +116,21 @@ describe('SubmissionLifecycleService journal selection', () => {
         abstractAr: '',
       } as Submission;
     }
+
+    it.each([SubmissionStatus.DRAFT, SubmissionStatus.REVISIONS_REQUESTED])(
+      'keeps the original URL after a title edit in %s',
+      async (status) => {
+        const row = draft();
+        const originalSlug = row.slug!;
+        row.status = status;
+        mockSubmissionsRepoFindBySlug(submissionsRepo, () => row);
+        await lifecycle.update(originalSlug, authorUser, {
+          title: 'New title',
+        });
+        expect(row.title).toBe('New title');
+        expect(row.slug).toBe(originalSlug);
+      },
+    );
 
     it('moves an editable draft to another journal', async () => {
       const row = draft();

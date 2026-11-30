@@ -4,10 +4,10 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { unlinkSync } from 'fs';
 import { join } from 'path';
 import { readFile } from 'fs/promises';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
@@ -33,7 +33,6 @@ import type {
   ConstructorValidationError,
 } from './constructor-content.types';
 import {
-  diffOrphanedFileIds,
   hasMeaningfulConstructorContent,
   validateConstructorContentForSubmit,
 } from './constructor-content-utils';
@@ -54,7 +53,6 @@ import { SubmissionFileService } from './submission-file.service';
 import { SubmissionEventsService } from './submission-events.service';
 import { SubmissionAiService } from './submission-ai.service';
 import { PreSubmitAnalysisService } from './pre-submit-analysis.service';
-import { setPublishedManuscriptFile } from './publish-public-files';
 import { claimStatusTransition } from './claim-status-transition';
 import {
   DECISION_STATUS_TO_KIND,
@@ -162,6 +160,7 @@ export class SubmissionLifecycleService {
 
   private async assertJournalSelfCitations(
     content: ConstructorContent,
+    journalId: string,
   ): Promise<void> {
     const styleId = this.manuscriptStyles.resolveEffectiveStyleId(content);
     const profile = this.manuscriptStyles.getProfile(styleId);
@@ -175,6 +174,7 @@ export class SubmissionLifecycleService {
       .createQueryBuilder('s')
       .select(['s.title', 's.titleAr'])
       .where('s.status = :status', { status: SubmissionStatus.PUBLISHED })
+      .andWhere('s.journalId = :journalId', { journalId })
       .getMany();
 
     const publishedTitles = publishedRows.flatMap((r) =>
@@ -298,12 +298,6 @@ export class SubmissionLifecycleService {
         { kind: 'manuscript', label: 'uploaded main manuscript' },
       );
     }
-    if (presentation.presentConstructor) {
-      need.push({
-        kind: 'manuscript_constructor',
-        label: 'constructor main manuscript',
-      });
-    }
     for (const { kind, label } of need) {
       if (!kinds.has(kind)) {
         throw new BadRequestException({
@@ -362,17 +356,11 @@ export class SubmissionLifecycleService {
     );
   }
 
-  private async assertSubmissionSlugAvailable(
-    slug: string,
-    excludeSubmissionId?: string,
-  ): Promise<void> {
-    const qb = this.submissionsRepo
+  private async assertSubmissionSlugAvailable(slug: string): Promise<void> {
+    const row = await this.submissionsRepo
       .createQueryBuilder('s')
-      .where('s.slug = :slug', { slug });
-    if (excludeSubmissionId) {
-      qb.andWhere('s.id != :excludeId', { excludeId: excludeSubmissionId });
-    }
-    const row = await qb.getOne();
+      .where('s.slug = :slug', { slug })
+      .getOne();
     if (row) {
       throw new ConflictException({
         message: 'This title is already in use; please choose another',
@@ -425,7 +413,28 @@ export class SubmissionLifecycleService {
     user: RequestUser,
     dto: UpdateSubmissionDto,
   ): Promise<Submission> {
-    const s = await this.access.getBySlugOrThrow(slug);
+    return this.submissionsRepo.manager.transaction(async (em) => {
+      const repo = em.getRepository(Submission);
+      const s = await repo.findOne({
+        where: { slug },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!s) {
+        throw new NotFoundException({
+          message: 'Submission not found',
+          code: 'NOT_FOUND',
+        });
+      }
+      return this.updateAuthorMetadata(repo, s, user, dto);
+    });
+  }
+
+  private async updateAuthorMetadata(
+    repo: Repository<Submission>,
+    s: Submission,
+    user: RequestUser,
+    dto: UpdateSubmissionDto,
+  ): Promise<Submission> {
     if (s.authorId !== user.sub) {
       throw new ForbiddenException({
         message: 'Only the author can update this submission',
@@ -466,11 +475,6 @@ export class SubmissionLifecycleService {
       }
     }
     if (dto.title !== undefined) {
-      const nextSlug = slugifySubmissionTitle(dto.title);
-      if (nextSlug !== (s.slug ?? '')) {
-        await this.assertSubmissionSlugAvailable(nextSlug, s.id);
-        s.slug = nextSlug;
-      }
       s.title = dto.title;
     }
     if (dto.titleAr !== undefined) {
@@ -515,44 +519,17 @@ export class SubmissionLifecycleService {
     if (dto.aiUsageStatement !== undefined) {
       s.aiUsageStatement = dto.aiUsageStatement?.trim() ?? null;
     }
-    let orphanedFileIds: string[] = [];
     if (dto.constructorContent !== undefined) {
-      const oldContent = s.constructorContent;
       const rawContent =
         (dto.constructorContent as ConstructorContent | null) ?? null;
       const newContent = sanitizeConstructorContent(rawContent);
       if (newContent) {
         this.manuscriptStyles.assertConstructorContentStyleKnown(newContent);
       }
-      orphanedFileIds = diffOrphanedFileIds(oldContent, newContent);
       s.constructorContent = newContent;
     }
     this.assertAbstractWordLimits(s.abstract, s.abstractAr ?? '');
-    const saved = await this.submissionsRepo.save(s);
-    if (orphanedFileIds.length > 0) {
-      await this.dereferenceOrphanedFiles(saved.id, orphanedFileIds);
-    }
-    return saved;
-  }
-
-  private async dereferenceOrphanedFiles(
-    submissionId: string,
-    fileIds: string[],
-  ): Promise<void> {
-    if (fileIds.length === 0) return;
-    const rows = await this.filesRepo.find({
-      where: { id: In(fileIds), submissionId },
-    });
-    for (const row of rows) {
-      try {
-        unlinkSync(join(this.files.uploadRoot(), row.storageKey));
-      } catch {
-        /* missing file is fine; remove the row anyway */
-      }
-    }
-    if (rows.length > 0) {
-      await this.filesRepo.remove(rows);
-    }
+    return repo.save(s);
   }
 
   async submit(
@@ -643,11 +620,7 @@ export class SubmissionLifecycleService {
           errors,
         });
       }
-      await this.generateDocx(slug, user, contentForDoc, {
-        attach: true,
-        attachKind: 'manuscript_constructor',
-      });
-      await this.assertJournalSelfCitations(contentForDoc);
+      await this.assertJournalSelfCitations(contentForDoc, s.journalId);
     }
     this.preSubmitAnalysis.assertReadyForPreSubmit(
       s,
@@ -655,6 +628,13 @@ export class SubmissionLifecycleService {
       presentation,
     );
     await this.assertReadyForSubmit(s, presentation);
+    await this.routing.assertReadySection(s.sectionId, s.journalId);
+    if (presentation.presentConstructor && contentForDoc) {
+      await this.generateDocx(slug, user, contentForDoc, {
+        attach: true,
+        attachKind: 'manuscript_constructor',
+      });
+    }
     await this.applyReviewManuscriptPresentation(s.id, presentation);
     s.reviewManuscriptPresentation = presentation;
     const previousStatus = s.status;
@@ -664,8 +644,6 @@ export class SubmissionLifecycleService {
       s.authorResponseToReviewers =
         options?.authorResponseToReviewers?.trim() || null;
     }
-    await this.routing.assertReadySection(s.sectionId, s.journalId);
-    await this.submissionsRepo.save(s);
 
     const pending: Notification[] = [];
     return this.submissionsRepo.manager
@@ -872,13 +850,6 @@ export class SubmissionLifecycleService {
             // Accept/reject ends the revision cycle; the round is kept as history.
             s.revisionSeverity = null;
           }
-        }
-        if (next === SubmissionStatus.PUBLISHED) {
-          s.publishedAt = new Date();
-          // Same single-file rule as the copyedit publish path. Unreachable via
-          // EDITOR_TRANSITIONS today, but kept correct so it cannot regress if
-          // a direct publish transition is ever added.
-          await setPublishedManuscriptFile(em, s.id);
         }
         const saved = await submissionRepo.save(s);
         let releasedReviewFileCount = 0;

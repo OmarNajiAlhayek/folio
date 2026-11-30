@@ -1,3 +1,4 @@
+import { createSampleSubmission } from './sample-content';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { DataSource, In, Like } from 'typeorm';
@@ -175,20 +176,25 @@ export async function seedPerfFixtures(options: {
 
   for (let i = 0; i < reviewCount; i += 1) {
     const title = `${PERF_TITLE_PREFIX} Review submit load ${i}`;
-    const created = await submissionsService.create(perfAuthor.id, {
-      title,
-      abstract:
-        'Perf fixture submission for concurrent review-submit benchmarks. '.repeat(
-          3,
+    const created = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      perfAuthor.id,
+      {
+        title,
+        abstract:
+          'Perf fixture submission for concurrent review-submit benchmarks. '.repeat(
+            3,
+          ),
+        ...perfSubmissionMetadata(
+          perfJournalId,
+          `عنوان اختبار الأداء ${i}`,
+          'ملخص عربي لاختبار تقديم المراجعات المتزامنة. '.repeat(4),
+          'perf, load-test, peer-review',
+          'أداء, اختبار, مراجعة, مجلة, بحث, نشر',
         ),
-      ...perfSubmissionMetadata(
-        perfJournalId,
-        `عنوان اختبار الأداء ${i}`,
-        'ملخص عربي لاختبار تقديم المراجعات المتزامنة. '.repeat(4),
-        'perf, load-test, peer-review',
-        'أداء, اختبار, مراجعة, مجلة, بحث, نشر',
-      ),
-    });
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       created.slug!,
@@ -224,20 +230,25 @@ export async function seedPerfFixtures(options: {
 
   for (let i = 0; i < emailCount; i += 1) {
     const title = `${PERF_TITLE_PREFIX} Email pipeline load ${i}`;
-    const created = await submissionsService.create(perfAuthor.id, {
-      title,
-      abstract:
-        'Perf fixture submission for email pipeline throughput benchmarks. '.repeat(
-          3,
+    const created = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      perfAuthor.id,
+      {
+        title,
+        abstract:
+          'Perf fixture submission for email pipeline throughput benchmarks. '.repeat(
+            3,
+          ),
+        ...perfSubmissionMetadata(
+          perfJournalId,
+          `عنوان اختبار البريد ${i}`,
+          'ملخص عربي لاختبار خط أنابيب البريد. '.repeat(4),
+          'perf, email, pipeline',
+          'أداء, بريد, دعوة, مراجعة, مجلة, نشر',
         ),
-      ...perfSubmissionMetadata(
-        perfJournalId,
-        `عنوان اختبار البريد ${i}`,
-        'ملخص عربي لاختبار خط أنابيب البريد. '.repeat(4),
-        'perf, email, pipeline',
-        'أداء, بريد, دعوة, مراجعة, مجلة, نشر',
-      ),
-    });
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       created.slug!,
@@ -255,20 +266,25 @@ export async function seedPerfFixtures(options: {
   }
 
   const corpusTitle = `${PERF_TITLE_PREFIX} Corpus similarity load`;
-  const corpusSubmission = await submissionsService.create(perfAuthor.id, {
-    title: corpusTitle,
-    abstract:
-      'Perf fixture submission for corpus similarity job benchmarks. '.repeat(
-        3,
+  const corpusSubmission = await createSampleSubmission(
+    dataSource,
+    submissionsService,
+    perfAuthor.id,
+    {
+      title: corpusTitle,
+      abstract:
+        'Perf fixture submission for corpus similarity job benchmarks. '.repeat(
+          3,
+        ),
+      ...perfSubmissionMetadata(
+        perfJournalId,
+        'عنوان اختبار تشابه المؤلفات',
+        'ملخص عربي لاختبار تشابه المؤلفات. '.repeat(4),
+        'perf, corpus, similarity',
+        'أداء, مؤلفات, تشابه, مجلة, بحث, نشر',
       ),
-    ...perfSubmissionMetadata(
-      perfJournalId,
-      'عنوان اختبار تشابه المؤلفات',
-      'ملخص عربي لاختبار تشابه المؤلفات. '.repeat(4),
-      'perf, corpus, similarity',
-      'أداء, مؤلفات, تشابه, مجلة, بحث, نشر',
-    ),
-  });
+    },
+  );
   await attachStandardFilePackage(
     submissionsService,
     corpusSubmission.slug!,
@@ -280,17 +296,22 @@ export async function seedPerfFixtures(options: {
 
   for (let i = 0; i < queueCount; i += 1) {
     const title = `${PERF_TITLE_PREFIX} Editor queue load ${i}`;
-    const created = await submissionsService.create(perfAuthor.id, {
-      title,
-      abstract: 'Perf fixture for editor queue list benchmarks. '.repeat(4),
-      ...perfSubmissionMetadata(
-        perfJournalId,
-        `قائمة المحرر ${i}`,
-        'ملخص عربي لاختبار قائمة المحرر. '.repeat(3),
-        'perf, editor, queue',
-        'أداء, محرر, قائمة, مجلة, بحث, نشر',
-      ),
-    });
+    const created = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      perfAuthor.id,
+      {
+        title,
+        abstract: 'Perf fixture for editor queue list benchmarks. '.repeat(4),
+        ...perfSubmissionMetadata(
+          perfJournalId,
+          `قائمة المحرر ${i}`,
+          'ملخص عربي لاختبار قائمة المحرر. '.repeat(3),
+          'perf, editor, queue',
+          'أداء, محرر, قائمة, مجلة, بحث, نشر',
+        ),
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       created.slug!,
@@ -306,34 +327,46 @@ export async function seedPerfFixtures(options: {
   const subRepo = dataSource.getRepository(Submission);
   for (let i = 0; i < publishedCount; i += 1) {
     const title = `${PERF_TITLE_PREFIX} Published catalog ${i}`;
-    const created = await submissionsService.create(perfAuthor.id, {
-      title,
-      abstract: 'Perf fixture for public catalog search benchmarks. '.repeat(4),
-      ...perfSubmissionMetadata(
-        perfJournalId,
-        `منشور اختبار ${i}`,
-        'ملخص عربي لاختبار البحث في الكتالوج. '.repeat(3),
-        'perf, published, catalog',
-        'أداء, منشور, كتالوج, مجلة, بحث, نشر',
-      ),
-    });
+    const created = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      perfAuthor.id,
+      {
+        title,
+        abstract: 'Perf fixture for public catalog search benchmarks. '.repeat(
+          4,
+        ),
+        ...perfSubmissionMetadata(
+          perfJournalId,
+          `منشور اختبار ${i}`,
+          'ملخص عربي لاختبار البحث في الكتالوج. '.repeat(3),
+          'perf, published, catalog',
+          'أداء, منشور, كتالوج, مجلة, بحث, نشر',
+        ),
+      },
+    );
     await subRepo.update(created.id, {
       status: SubmissionStatus.PUBLISHED,
       publishedAt: new Date(),
     });
   }
 
-  const uploadDraft = await submissionsService.create(perfAuthor.id, {
-    title: `${PERF_TITLE_PREFIX} Upload draft`,
-    abstract: 'Draft submission for file-upload perf benchmarks.',
-    ...perfSubmissionMetadata(
-      perfJournalId,
-      'مسودة رفع الملفات',
-      'ملخص عربي لاختبار رفع الملفات.',
-      'perf, upload',
-      'أداء, رفع, ملف, مجلة',
-    ),
-  });
+  const uploadDraft = await createSampleSubmission(
+    dataSource,
+    submissionsService,
+    perfAuthor.id,
+    {
+      title: `${PERF_TITLE_PREFIX} Upload draft`,
+      abstract: 'Draft submission for file-upload perf benchmarks.',
+      ...perfSubmissionMetadata(
+        perfJournalId,
+        'مسودة رفع الملفات',
+        'ملخص عربي لاختبار رفع الملفات.',
+        'perf, upload',
+        'أداء, رفع, ملف, مجلة',
+      ),
+    },
+  );
 
   const fixtures: PerfFixturesFile = {
     editor: { email: PERF_EDITOR_EMAIL, password: PERF_EDITOR_PASSWORD },

@@ -413,6 +413,14 @@ export type RoleInvitationCreatedEvent = {
 
   roleSlug: string;
 
+  journal?: {
+    slug: string;
+
+    titleEn: string;
+
+    titleAr: string;
+  };
+
   emailLocale?: 'en' | 'ar';
 
   invitee: AuthorIdentity;

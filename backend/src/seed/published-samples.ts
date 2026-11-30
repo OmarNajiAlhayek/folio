@@ -1,3 +1,5 @@
+import { SubmissionFile } from '../entities/submission-file.entity';
+import { createSampleSubmission } from './sample-content';
 import { DataSource } from 'typeorm';
 import { minimalPdf } from '../common/minimal-pdf';
 import type { RequestUser } from '../common/types/request-user';
@@ -64,8 +66,8 @@ async function resumePublishedSampleSeed(options: {
   submissionsService: SeedContext['submissionsService'];
   author: User;
   authorReq: RequestUser;
-  copyeditorReq: RequestUser;
   revisionFilename: string;
+  editorReq: RequestUser;
   existing: Submission;
   press: SeededPress;
   journalSlug: string;
@@ -76,9 +78,9 @@ async function resumePublishedSampleSeed(options: {
     submissionsService,
     author,
     authorReq,
-    copyeditorReq,
     revisionFilename,
     existing,
+    editorReq,
     press,
     journalSlug,
     logLabel,
@@ -134,10 +136,18 @@ async function resumePublishedSampleSeed(options: {
     journalSlug,
     press,
   );
+  const finalFile = await dataSource
+    .getRepository(SubmissionFile)
+    .findOneByOrFail({
+      submissionId: existing.id,
+      kind: 'manuscript',
+      originalName: revisionFilename,
+    });
   await submissionsService.publishSubmission(
     existing.slug,
-    copyeditorReq,
+    editorReq,
     resumeIssue.id,
+    finalFile.id,
   );
   console.log(`Resumed: ${existing.title} (${logLabel})`);
 }
@@ -150,7 +160,6 @@ async function seedPublishedSample(options: {
   authorReq: RequestUser;
   editorReq: RequestUser;
   copyeditor: User;
-  copyeditorReq: RequestUser;
   title: string;
   abstract: string;
   publicationMeta: SampleMetaOverrides;
@@ -168,7 +177,6 @@ async function seedPublishedSample(options: {
     authorReq,
     editorReq,
     copyeditor,
-    copyeditorReq,
     title,
     abstract,
     publicationMeta,
@@ -189,9 +197,9 @@ async function seedPublishedSample(options: {
       submissionsService,
       author,
       authorReq,
-      copyeditorReq,
       revisionFilename,
       existing,
+      editorReq,
       press,
       journalSlug,
       logLabel,
@@ -199,14 +207,19 @@ async function seedPublishedSample(options: {
     return;
   }
 
-  const s = await submissionsService.create(author.id, {
-    title,
-    abstract,
-    ...samplePublicationMetadata(
-      seedJournalId(press, journalSlug),
-      publicationMeta,
-    ),
-  });
+  const s = await createSampleSubmission(
+    dataSource,
+    submissionsService,
+    author.id,
+    {
+      title,
+      abstract,
+      ...samplePublicationMetadata(
+        seedJournalId(press, journalSlug),
+        publicationMeta,
+      ),
+    },
+  );
   await attachStandardFilePackage(
     submissionsService,
     s.slug!,
@@ -249,7 +262,19 @@ async function seedPublishedSample(options: {
     journalSlug,
     press,
   );
-  await submissionsService.publishSubmission(s.slug!, copyeditorReq, issue.id);
+  const finalFile = await dataSource
+    .getRepository(SubmissionFile)
+    .findOneByOrFail({
+      submissionId: s.id,
+      kind: 'manuscript',
+      originalName: revisionFilename,
+    });
+  await submissionsService.publishSubmission(
+    s.slug!,
+    editorReq,
+    issue.id,
+    finalFile.id,
+  );
   console.log(`Seeded: ${title} (${logLabel})`);
 }
 
@@ -259,7 +284,6 @@ export async function seedPublishedSamples(options: {
   author: User;
   authorReq: RequestUser;
   copyeditor: User;
-  copyeditorReq: RequestUser;
   press: SeededPress;
   editors: SeedEditorRequests;
 }): Promise<void> {
@@ -273,7 +297,6 @@ export async function seedPublishedSamples(options: {
     author,
     authorReq,
     copyeditor,
-    copyeditorReq,
     press,
     editors,
   } = options;
@@ -292,7 +315,6 @@ export async function seedPublishedSamples(options: {
     authorReq,
     editorReq,
     copyeditor,
-    copyeditorReq,
     title: tPub,
     abstract:
       'This study examines the impact of digital publishing policies on knowledge economics in Arabic journals, comparing open-access funding models and article processing charges across peer-reviewed Arabic and international outlets from 2020 to 2024.',
@@ -311,7 +333,6 @@ export async function seedPublishedSamples(options: {
     authorReq,
     editorReq,
     copyeditor,
-    copyeditorReq,
     title: tPub2,
     abstract:
       'This study analyses open-access policies and their effect on knowledge economics in Arabic peer-reviewed journals, applying documentary analysis to publishing policies of ten journals over 2020–2024, with recommendations for expanding access without compromising the sustainability of academic publishing.',
@@ -330,7 +351,6 @@ export async function seedPublishedSamples(options: {
     authorReq,
     editorReq: medjEditorReq,
     copyeditor,
-    copyeditorReq,
     title: tPub3,
     abstract:
       'This case report discusses the challenges of informed consent and confidentiality in small-sample clinical studies, with a focus on teaching-hospital contexts and practical recommendations for institutional ethics review boards when statistical power is limited.',

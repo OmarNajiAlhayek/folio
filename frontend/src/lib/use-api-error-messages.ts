@@ -33,8 +33,13 @@ export function useApiErrorMessages() {
       // Raised by role and journal-scope checks on many screens; the API's own
       // English text would otherwise show in an Arabic interface.
       JOURNAL_OUT_OF_SCOPE: t('journalOutOfScope'),
-      SELF_ROLE_ELEVATION: t('selfRoleElevation'),
+      JOURNAL_APPOINTMENT_CONSENT_REQUIRED: t(
+        'journalAppointmentConsentRequired',
+      ),
+      JOURNAL_ROLE_TAKEN: t('journalRoleTaken'),
+      SELF_ADMINISTRATION_FORBIDDEN: t('selfRoleElevation'),
       INVITATION_EXPIRED: t('invitationExpired'),
+      INVITATION_MISSING_JOURNAL: t('invitationMissingJournal'),
     }),
     [tSubmission, t],
   );

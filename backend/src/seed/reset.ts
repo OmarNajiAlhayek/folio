@@ -69,6 +69,10 @@ export async function resetSampleSubmissions(
 
   const fileRepo = dataSource.getRepository(SubmissionFile);
   const files = await fileRepo.find({ where: { submissionId: In(ids) } });
+  await dataSource.query(
+    'DELETE FROM publication_approvals WHERE submission_id = ANY($1::uuid[])',
+    [ids],
+  );
   const root = uploadRoot();
   for (const f of files) {
     try {

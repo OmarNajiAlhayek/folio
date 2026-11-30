@@ -23,17 +23,13 @@ export type EditableJournal = {
 export type JournalMetadataPatch = Partial<
   Pick<
     EditableJournal,
-    | 'titleAr'
-    | 'titleEn'
-    | 'issn'
-    | 'eissn'
-    | 'descriptionAr'
-    | 'descriptionEn'
+    'titleAr' | 'titleEn' | 'issn' | 'eissn' | 'descriptionAr' | 'descriptionEn'
   >
 >;
 
-export function useEditableJournals() {
+export function useEditableJournals(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.editableJournals,
     queryFn: () => apiJson<EditableJournal[]>('/journals/editable'),
   });

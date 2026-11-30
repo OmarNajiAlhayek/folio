@@ -5,6 +5,7 @@ import { Strategy } from 'passport-jwt';
 import type { Request } from 'express';
 import { jwtFromCookieOrBearer } from '../jwt-from-request.util';
 import { RevokedTokensService } from '../revoked-tokens.service';
+import { RbacService } from '../../rbac/rbac.service';
 
 export type JwtPayload = {
   sub: string;
@@ -23,6 +24,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
     config: ConfigService,
     private readonly revokedTokens: RevokedTokensService,
+    private readonly rbac: RbacService,
   ) {
     super({
       jwtFromRequest: (req: Request) => jwtFromCookieOrBearer(req),
@@ -53,11 +55,16 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         code: 'UNAUTHORIZED',
       });
     }
+    const current = await this.rbac.getEffectiveForUser(payload.sub);
     return {
       sub: payload.sub,
       email: payload.email,
-      roleSlugs: payload.roleSlugs,
-      permissionSlugs: payload.permissionSlugs,
+      roleSlugs: payload.roleSlugs.filter((role) =>
+        current.roleSlugs.includes(role),
+      ),
+      permissionSlugs: payload.permissionSlugs.filter((permission) =>
+        current.permissionSlugs.includes(permission),
+      ),
     };
   }
 }

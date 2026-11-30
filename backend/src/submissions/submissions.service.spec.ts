@@ -77,6 +77,7 @@ describe('SubmissionsService.assignReviewer (outbox)', () => {
     } = {},
   ): EntityManager {
     const assignmentRepo = {
+      findOne: assignmentsRepo.findOne,
       create: jest.fn((row: Partial<ReviewAssignment>) => ({
         ...row,
         id: savedAssignment.id,
@@ -211,10 +212,15 @@ describe('SubmissionsService.assignReviewer (outbox)', () => {
     );
     await service.assignReviewer('paper-one', reviewer.id, editorUser);
 
-    const where = assignmentsRepo.findOne.mock.calls[0][0].where as {
-      round: number;
-      status: { _value: string[] };
-    };
+    const call = assignmentsRepo.findOne.mock.calls[0] as [
+      {
+        where: {
+          round: number;
+          status: { _value: string[] };
+        };
+      },
+    ];
+    const { where } = call[0];
     expect(where.round).toBe(1);
     expect(where.status._value).toEqual(
       expect.arrayContaining([

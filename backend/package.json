@@ -22,6 +22,7 @@
     "test:pipeline": "cross-env EMAIL_PIPELINE_INTEGRATION=1 AUTH_RETURN_BEARER=true jest --config ./test/jest-integration.json --runInBand",
     "test:query-plans": "cross-env RUN_QUERY_PLAN_TESTS=1 jest --config ./test/jest-query-plans.json --runInBand",
     "test:ai-jobs": "cross-env AI_JOBS_PIPELINE_INTEGRATION=1 AUTH_RETURN_BEARER=true jest --config ./test/jest-integration.json --testPathPatterns=ai-jobs-pipeline --runInBand",
+    "test:readiness-pg": "cross-env READINESS_PG_INTEGRATION=1 jest --config ./test/jest-integration.json --testPathPatterns=readiness-postgres --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json --runInBand",
     "test:all": "npm run test && npm run test:e2e",
     "test:watch": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --watch",

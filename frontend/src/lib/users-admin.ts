@@ -1,6 +1,13 @@
+export type AdminUserPendingInvitationJournal = {
+  slug: string;
+  titleEn: string;
+  titleAr: string;
+};
+
 export type AdminUserPendingInvitation = {
   id: string;
   roleSlug: string;
+  journal: AdminUserPendingInvitationJournal | null;
 };
 
 export type AdminUserRow = {

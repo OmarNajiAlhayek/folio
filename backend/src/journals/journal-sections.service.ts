@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { RequestUser } from '../common/types/request-user';
+import { JournalMembership } from '../entities/journal-membership.entity';
 import { JournalSection } from '../entities/journal-section.entity';
 import { SectionEditorLink } from '../entities/section-editor.entity';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
@@ -52,6 +53,25 @@ export class JournalSectionsService {
     private readonly rbac: RbacService,
     private readonly staffRelease: StaffReleaseService,
   ) {}
+
+  async listEditorCandidates(
+    actor: RequestUser,
+    slug: string,
+  ): Promise<{ id: string; displayName: string }[]> {
+    const journal = await this.metadata.findManagedJournal(actor, slug);
+    const seats = await this.sectionsRepo.manager
+      .getRepository(JournalMembership)
+      .find({
+        where: { journalId: journal.id, roleSlug: ROLE_SLUGS.SECTION_EDITOR },
+        relations: { user: true },
+        select: { user: { id: true, displayName: true } },
+        order: { user: { displayName: 'ASC', id: 'ASC' } },
+      });
+    return seats.map(({ user }) => ({
+      id: user.id,
+      displayName: user.displayName,
+    }));
+  }
 
   async listActiveBySlug(slug: string): Promise<JournalSectionView[]> {
     const journal = await this.metadata.findPublicJournal(slug);
@@ -148,6 +168,24 @@ export class JournalSectionsService {
 
     await this.linksRepo.manager.transaction(async (em) => {
       const repo = em.getRepository(SectionEditorLink);
+      const memberships = em.getRepository(JournalMembership);
+      for (const userId of [...seen].sort()) {
+        const seat = await memberships.findOne({
+          where: {
+            userId,
+            journalId: section.journalId,
+            roleSlug: ROLE_SLUGS.SECTION_EDITOR,
+          },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!seat) {
+          throw new BadRequestException({
+            message:
+              'The section editor must accept an invitation for this journal',
+            code: 'JOURNAL_APPOINTMENT_CONSENT_REQUIRED',
+          });
+        }
+      }
       await repo.delete({ sectionId: section.id });
       if (dto.editors.length > 0) {
         await repo.save(
@@ -161,20 +199,6 @@ export class JournalSectionsService {
         );
       }
     });
-
-    for (const editor of dto.editors) {
-      const current = await this.memberships.journalSlugsForUser(
-        editor.userId,
-        ROLE_SLUGS.SECTION_EDITOR,
-      );
-      if (!current.includes(slug)) {
-        await this.memberships.setJournalSlugsForUser(
-          editor.userId,
-          ROLE_SLUGS.SECTION_EDITOR,
-          [...current, slug],
-        );
-      }
-    }
 
     const kept = new Set(dto.editors.map((editor) => editor.userId));
     for (const link of previous) {
@@ -197,6 +221,7 @@ export class JournalSectionsService {
         link.userId,
         ROLE_SLUGS.SECTION_EDITOR,
         current.filter((item) => item !== slug),
+        true,
       );
       // Unlinked from every section of this journal: off its open papers too.
       await this.staffRelease.releaseUserFromJournals(

@@ -1,5 +1,8 @@
 import { apiJson } from '@/lib/api';
-import type { AuditLogListResult } from '@/lib/audit';
+import type {
+  AuditLogListResult,
+  JournalManagerHandoverListResult,
+} from '@/lib/audit';
 
 export async function fetchAuditLogs(params: {
   userId?: string;
@@ -23,4 +26,18 @@ export async function fetchAuditLogs(params: {
   sp.set('page', String(params.page));
   sp.set('limit', String(params.limit));
   return apiJson<AuditLogListResult>(`/audit/logs?${sp.toString()}`);
+}
+
+export async function fetchHandoverAuditLogs(params: {
+  journalSlug?: string;
+  page: number;
+  limit: number;
+}): Promise<JournalManagerHandoverListResult> {
+  const sp = new URLSearchParams();
+  if (params.journalSlug) sp.set('journalSlug', params.journalSlug);
+  sp.set('page', String(params.page));
+  sp.set('limit', String(params.limit));
+  return apiJson<JournalManagerHandoverListResult>(
+    `/audit/handovers?${sp.toString()}`,
+  );
 }

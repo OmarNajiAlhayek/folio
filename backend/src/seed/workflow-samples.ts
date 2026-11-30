@@ -1,3 +1,4 @@
+import { createSampleSubmission } from './sample-content';
 import { DataSource, In } from 'typeorm';
 import { minimalPdf } from '../common/minimal-pdf';
 import type { RequestUser } from '../common/types/request-user';
@@ -156,6 +157,7 @@ export async function seedWorkflowSamples(options: {
   author: User;
   authorReq: RequestUser;
   reviewer: User;
+  regionalReviewer: User;
   copyeditor: User;
   press: SeededPress;
   editors: SeedEditorRequests;
@@ -165,6 +167,7 @@ export async function seedWorkflowSamples(options: {
     author,
     authorReq,
     reviewer,
+    regionalReviewer,
     copyeditor,
     press,
     editors,
@@ -184,13 +187,20 @@ export async function seedWorkflowSamples(options: {
 
   // 1) Draft + file
   if (!(await findSampleSubmission(dataSource, author.id, tDraft))) {
-    const s = await submissionsService.create(author.id, {
-      title: tDraft,
-      abstract:
-        'This study develops and validates a scale for measuring digital learning competencies among undergraduate students and examines the effect of immediate formative feedback on academic achievement in higher-education courses.',
-      ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_EDUCATION)),
-      ...SAMPLE_DRAFT_META,
-    });
+    const s = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      author.id,
+      {
+        title: tDraft,
+        abstract:
+          'This study develops and validates a scale for measuring digital learning competencies among undergraduate students and examines the effect of immediate formative feedback on academic achievement in higher-education courses.',
+        ...sampleJournalMetadata(
+          seedJournalId(press, SAMPLE_JOURNAL_EDUCATION),
+        ),
+        ...SAMPLE_DRAFT_META,
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       s.slug!,
@@ -203,13 +213,18 @@ export async function seedWorkflowSamples(options: {
 
   // 2) Submitted — stays in editor queue (no assignment)
   if (!(await findSampleSubmission(dataSource, author.id, tQueue))) {
-    const s = await submissionsService.create(author.id, {
-      title: tQueue,
-      abstract:
-        'This study examines the impact of open-access and digital-publishing policies on the dissemination of knowledge in Arabic peer-reviewed journals, comparing funding models and article processing charges across ten journals over the period 2020–2024.',
-      ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_DEFAULT)),
-      ...SAMPLE_QUEUE_META,
-    });
+    const s = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      author.id,
+      {
+        title: tQueue,
+        abstract:
+          'This study examines the impact of open-access and digital-publishing policies on the dissemination of knowledge in Arabic peer-reviewed journals, comparing funding models and article processing charges across ten journals over the period 2020–2024.',
+        ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_DEFAULT)),
+        ...SAMPLE_QUEUE_META,
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       s.slug!,
@@ -223,13 +238,18 @@ export async function seedWorkflowSamples(options: {
 
   // 3) Under review — assign reviewer
   if (!(await findSampleSubmission(dataSource, author.id, tReview))) {
-    const s = await submissionsService.create(author.id, {
-      title: tReview,
-      abstract:
-        'This paper analyses open-access and digital-publishing policy frameworks adopted by Arabic scholarly journals, evaluating their effect on knowledge diffusion and comparing sustainability models across regional and international peer-reviewed outlets.',
-      ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_DEFAULT)),
-      ...SAMPLE_REVIEW_META,
-    });
+    const s = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      author.id,
+      {
+        title: tReview,
+        abstract:
+          'This paper analyses open-access and digital-publishing policy frameworks adopted by Arabic scholarly journals, evaluating their effect on knowledge diffusion and comparing sustainability models across regional and international peer-reviewed outlets.',
+        ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_DEFAULT)),
+        ...SAMPLE_REVIEW_META,
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       s.slug!,
@@ -255,13 +275,18 @@ export async function seedWorkflowSamples(options: {
 
   // 4) Completed review
   if (!(await findSampleSubmission(dataSource, author.id, tCompleted))) {
-    const s = await submissionsService.create(author.id, {
-      title: tCompleted,
-      abstract:
-        'This study reviews personal-data protection provisions in selected contemporary Arab legal frameworks and compares them with the principles of the General Data Protection Regulation, focusing on data-subject consent, cross-border data transfers, and controller liability.',
-      ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_LEGAL)),
-      ...SAMPLE_COMPLETED_META,
-    });
+    const s = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      author.id,
+      {
+        title: tCompleted,
+        abstract:
+          'This study reviews personal-data protection provisions in selected contemporary Arab legal frameworks and compares them with the principles of the General Data Protection Regulation, focusing on data-subject consent, cross-border data transfers, and controller liability.',
+        ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_LEGAL)),
+        ...SAMPLE_COMPLETED_META,
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       s.slug!,
@@ -273,18 +298,18 @@ export async function seedWorkflowSamples(options: {
     await promoteManuscriptsToReviewPackage(dataSource, s.id);
     const assignment = await submissionsService.assignReviewer(
       s.slug!,
-      reviewer.id,
+      regionalReviewer.id,
       lawjEditorReq,
       undefined,
       { emitReviewerInvited: false },
     );
     await submissionsService.acceptReviewInvitation(
       assignment.slug!,
-      reviewer.id,
+      regionalReviewer.id,
     );
     await submissionsService.submitReview(
       assignment.slug!,
-      reviewer.id,
+      regionalReviewer.id,
       'For the author: the legal comparison is clear; minor citation formatting updates would strengthen the policy section.',
       'Confidential to editor: suitable for acceptance after light copy-editing on references.',
       ReviewRecommendation.ACCEPT,
@@ -294,13 +319,20 @@ export async function seedWorkflowSamples(options: {
 
   // 5) Revisions requested
   if (!(await findSampleSubmission(dataSource, author.id, tRev))) {
-    const s = await submissionsService.create(author.id, {
-      title: tRev,
-      abstract:
-        'This study experimentally evaluates an immediate-feedback programme delivered through an e-learning platform in an introductory statistics course, comparing short-test and final-project outcomes between two groups while analysing student perceptions of instructional clarity.',
-      ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_EDUCATION)),
-      ...SAMPLE_REVISIONS_META,
-    });
+    const s = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      author.id,
+      {
+        title: tRev,
+        abstract:
+          'This study experimentally evaluates an immediate-feedback programme delivered through an e-learning platform in an introductory statistics course, comparing short-test and final-project outcomes between two groups while analysing student perceptions of instructional clarity.',
+        ...sampleJournalMetadata(
+          seedJournalId(press, SAMPLE_JOURNAL_EDUCATION),
+        ),
+        ...SAMPLE_REVISIONS_META,
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       s.slug!,
@@ -312,18 +344,18 @@ export async function seedWorkflowSamples(options: {
     await promoteManuscriptsToReviewPackage(dataSource, s.id);
     const revAssignment = await submissionsService.assignReviewer(
       s.slug!,
-      reviewer.id,
+      regionalReviewer.id,
       edujEditorReq,
       undefined,
       { emitReviewerInvited: false },
     );
     await submissionsService.acceptReviewInvitation(
       revAssignment.slug!,
-      reviewer.id,
+      regionalReviewer.id,
     );
     await submissionsService.submitReview(
       revAssignment.slug!,
-      reviewer.id,
+      regionalReviewer.id,
       'For the author: please expand the methods section and clarify Figure 2. The contribution is promising.',
       'For editor only: recommend major revisions; no concerns about ethics or overlap.',
       ReviewRecommendation.REVISIONS,
@@ -348,7 +380,7 @@ export async function seedWorkflowSamples(options: {
     await promoteManuscriptsToReviewPackage(dataSource, s.id);
     await submissionsService.assignReviewer(
       s.slug!,
-      reviewer.id,
+      regionalReviewer.id,
       edujEditorReq,
       undefined,
       { emitReviewerInvited: false },
@@ -363,7 +395,7 @@ export async function seedWorkflowSamples(options: {
         dataSource,
         submissionsService,
         existingRev,
-        reviewer.id,
+        regionalReviewer.id,
         edujEditorReq,
       );
       if (repaired) {
@@ -390,13 +422,18 @@ export async function seedWorkflowSamples(options: {
     );
   }
   if (!(await findSampleSubmission(dataSource, author.id, tInvitePending))) {
-    const s = await submissionsService.create(author.id, {
-      title: tInvitePending,
-      abstract:
-        'This paper investigates open-access policies in Arabic peer-reviewed journals and their influence on knowledge dissemination, drawing on a comparative documentary analysis of ten journals from 2020 to 2024.',
-      ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_DEFAULT)),
-      ...SAMPLE_QUEUE_META,
-    });
+    const s = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      author.id,
+      {
+        title: tInvitePending,
+        abstract:
+          'This paper investigates open-access policies in Arabic peer-reviewed journals and their influence on knowledge dissemination, drawing on a comparative documentary analysis of ten journals from 2020 to 2024.',
+        ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_DEFAULT)),
+        ...SAMPLE_QUEUE_META,
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       s.slug!,
@@ -440,15 +477,20 @@ export async function seedWorkflowSamples(options: {
 
   // 6) In copyediting — accepted and assigned to copyeditor, note submitted
   if (!(await findSampleSubmission(dataSource, author.id, tCopyedit))) {
-    const s = await submissionsService.create(author.id, {
-      title: tCopyedit,
-      abstract:
-        'This paper proposes an energy-efficient routing protocol for wireless sensor networks deployed in industrial IoT environments, comparing response time and power consumption against reference protocols across three load scenarios.',
-      ...sampleJournalMetadata(
-        seedJournalId(press, SAMPLE_JOURNAL_ENGINEERING),
-      ),
-      ...SAMPLE_COPYEDIT_META,
-    });
+    const s = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      author.id,
+      {
+        title: tCopyedit,
+        abstract:
+          'This paper proposes an energy-efficient routing protocol for wireless sensor networks deployed in industrial IoT environments, comparing response time and power consumption against reference protocols across three load scenarios.',
+        ...sampleJournalMetadata(
+          seedJournalId(press, SAMPLE_JOURNAL_ENGINEERING),
+        ),
+        ...SAMPLE_COPYEDIT_META,
+      },
+    );
     await attachStandardFilePackage(
       submissionsService,
       s.slug!,

@@ -43,6 +43,7 @@ type CopyeditAssignmentRow = {
 export function CopyeditSection({
   submissionSlug,
   submissionStatus,
+  files,
   isAuthor,
   isEditor,
   permissions,
@@ -50,6 +51,12 @@ export function CopyeditSection({
 }: {
   submissionSlug: string;
   submissionStatus: string;
+  files: {
+    id: string;
+    kind?: string;
+    originalName: string;
+    mimeType: string;
+  }[];
   isAuthor: boolean;
   isEditor: boolean;
   permissions: string[];
@@ -61,6 +68,7 @@ export function CopyeditSection({
   );
   const [candidates, setCandidates] = useState<CopyeditorCandidate[]>([]);
   const [selectedCopyeditor, setSelectedCopyeditor] = useState('');
+  const [fileId, setFileId] = useState('');
   const [publishIssueId, setPublishIssueId] = useState('');
   const [assignments, setAssignments] = useState<CopyeditAssignmentRow[]>([]);
   const [notes, setNotes] = useState<CopyeditNoteRow[]>([]);
@@ -156,12 +164,12 @@ export function CopyeditSection({
   }
 
   async function publishToCatalog() {
-    if (!publishIssueId) return;
+    if (!publishIssueId || !fileId) return;
     setBusy(true);
     try {
       await apiJson(`/submissions/${submissionSlug}/publish`, {
         method: 'POST',
-        body: JSON.stringify({ issueId: publishIssueId }),
+        body: JSON.stringify({ issueId: publishIssueId, fileId }),
       });
       toast.success(t('published'));
       onReload();
@@ -253,6 +261,28 @@ export function CopyeditSection({
       {canPublishOverride && (
         <div className="mt-4 rounded-lg border border-accent/20 bg-accent/5 p-4">
           <p className="text-sm text-ink/70">{t('publishEditorHint')}</p>
+          <label className="mt-3 block text-sm">
+            {t('finalGalley')}
+            <select
+              className="block w-full rounded-md border p-2"
+              value={fileId}
+              disabled={busy}
+              onChange={(e) => setFileId(e.target.value)}
+            >
+              <option value="">{t('selectFinalPdf')}</option>
+              {files
+                .filter(
+                  (file) =>
+                    file.kind === 'manuscript' &&
+                    file.mimeType === 'application/pdf',
+                )
+                .map((file) => (
+                  <option key={file.id} value={file.id}>
+                    {file.originalName} ({file.id.slice(-8)})
+                  </option>
+                ))}
+            </select>
+          </label>
           <PublishIssuePicker
             submissionSlug={submissionSlug}
             value={publishIssueId}
@@ -261,7 +291,7 @@ export function CopyeditSection({
           />
           <button
             type="button"
-            disabled={busy || !publishIssueId}
+            disabled={busy || !publishIssueId || !fileId}
             className="mt-3 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
             onClick={() => void publishToCatalog()}
           >

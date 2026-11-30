@@ -64,6 +64,7 @@ type ReviewInviteRow = {
 type RoleInviteRow = {
   id: string;
   roleSlug: string;
+  journal: { slug: string; titleEn: string; titleAr: string } | null;
   createdAt: string;
   invitedBy: { displayName: string; email: string };
 };
@@ -796,6 +797,11 @@ export default function DashboardPage() {
                         locale,
                       );
                       const busy = roleBusyId === r.id;
+                      const journalName = r.journal
+                        ? locale === 'ar'
+                          ? r.journal.titleAr
+                          : r.journal.titleEn
+                        : null;
                       return (
                         <li
                           key={r.id}
@@ -803,23 +809,52 @@ export default function DashboardPage() {
                         >
                           <div className="min-w-0">
                             <p className="font-medium text-ink text-sm leading-normal">
-                              {r.roleSlug === 'editor'
-                                ? t('roleInviteEditorLine', {
-                                    name: r.invitedBy.displayName,
-                                  })
-                                : r.roleSlug === 'journal_manager'
-                                  ? t('roleInviteJournalManagerLine', {
+                              {journalName
+                                ? r.roleSlug === 'editor'
+                                  ? t('roleInviteEditorJournalLine', {
+                                      name: r.invitedBy.displayName,
+                                      journal: journalName,
+                                    })
+                                  : r.roleSlug === 'journal_manager'
+                                    ? t('roleInviteJournalManagerJournalLine', {
+                                        name: r.invitedBy.displayName,
+                                        journal: journalName,
+                                      })
+                                    : r.roleSlug === 'section_editor'
+                                      ? t(
+                                          'roleInviteSectionEditorJournalLine',
+                                          {
+                                            name: r.invitedBy.displayName,
+                                            journal: journalName,
+                                          },
+                                        )
+                                      : t('roleInviteGenericJournalLine', {
+                                          name: r.invitedBy.displayName,
+                                          journal: journalName,
+                                          roleSlug: r.roleSlug,
+                                        })
+                                : r.roleSlug === 'editor'
+                                  ? t('roleInviteEditorLine', {
                                       name: r.invitedBy.displayName,
                                     })
-                                  : r.roleSlug === 'section_editor'
-                                    ? t('roleInviteSectionEditorLine', {
+                                  : r.roleSlug === 'journal_manager'
+                                    ? t('roleInviteJournalManagerLine', {
                                         name: r.invitedBy.displayName,
                                       })
-                                    : t('roleInviteGenericLine', {
-                                        name: r.invitedBy.displayName,
-                                        roleSlug: r.roleSlug,
-                                      })}
+                                    : r.roleSlug === 'section_editor'
+                                      ? t('roleInviteSectionEditorLine', {
+                                          name: r.invitedBy.displayName,
+                                        })
+                                      : t('roleInviteGenericLine', {
+                                          name: r.invitedBy.displayName,
+                                          roleSlug: r.roleSlug,
+                                        })}
                             </p>
+                            {journalName ? (
+                              <p className="mt-1 text-xs text-ink/65">
+                                {t('roleInviteConsentHint')}
+                              </p>
+                            ) : null}
                             <p className="mt-1 text-[11px] text-ink/50 flex items-center gap-1">
                               <span>📅</span>
                               {t('invitedAt', { date: dateStr })}

@@ -148,6 +148,16 @@ describe('CopyeditWorkflowService publish override and retract', () => {
     );
   });
 
+  it('rejects a publishing actor who is also the author', async () => {
+    submission.authorId = copyeditor.sub;
+    await expect(
+      service.publishSubmission('paper-one', copyeditor, ISSUE_ID, 'file-1'),
+    ).rejects.toMatchObject({
+      response: { code: 'COPYEDITOR_CONFLICT_OF_INTEREST' },
+    });
+    expect(claimStatusTransition).not.toHaveBeenCalled();
+  });
+
   it('files the article into the issue it is published under', async () => {
     copyeditAssignmentsRepo.find.mockResolvedValue([
       {
@@ -158,30 +168,25 @@ describe('CopyeditWorkflowService publish override and retract', () => {
 
     const saved = await service.publishSubmission(
       'paper-one',
-      copyeditor,
+      editor,
       ISSUE_ID,
+      'file-1',
     );
 
     expect(saved.issueId).toBe(ISSUE_ID);
   });
 
-  it('lets the assigned copyeditor publish when every assignment is ready', async () => {
+  it('requires an editorial appointment even for the assigned copyeditor', async () => {
     copyeditAssignmentsRepo.find.mockResolvedValue([
       {
         copyeditorId: copyeditor.sub,
         status: CopyeditAssignmentStatus.READY_FOR_REVIEW,
       },
     ]);
-
-    const saved = await service.publishSubmission(
-      'paper-one',
-      copyeditor,
-      ISSUE_ID,
-    );
-    expect(saved.status).toBe(SubmissionStatus.PUBLISHED);
-    expect(setPublishedManuscriptFile).toHaveBeenCalled();
-    expect(claimStatusTransition).toHaveBeenCalled();
-    expect(access.assertStaffSubmissionScope).not.toHaveBeenCalled();
+    await expect(
+      service.publishSubmission('paper-one', copyeditor, ISSUE_ID, 'file-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(setPublishedManuscriptFile).not.toHaveBeenCalled();
   });
 
   it('lets a chief editor publish without being the assigned copyeditor', async () => {
@@ -196,6 +201,7 @@ describe('CopyeditWorkflowService publish override and retract', () => {
       'paper-one',
       editor,
       ISSUE_ID,
+      'file-1',
     );
     expect(saved.status).toBe(SubmissionStatus.PUBLISHED);
     expect(access.assertStaffSubmissionScope).toHaveBeenCalledWith(
@@ -213,7 +219,7 @@ describe('CopyeditWorkflowService publish override and retract', () => {
     ]);
 
     await expect(
-      service.publishSubmission('paper-one', copyeditor, ISSUE_ID),
+      service.publishSubmission('paper-one', copyeditor, ISSUE_ID, 'file-1'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(access.assertStaffSubmissionScope).not.toHaveBeenCalled();
   });

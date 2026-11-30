@@ -9,4 +9,11 @@ export class PublishSubmissionDto {
   })
   @IsUUID()
   issueId: string;
+
+  @ApiProperty({
+    description: 'PDF galley approved for public release',
+    format: 'uuid',
+  })
+  @IsUUID()
+  fileId: string;
 }

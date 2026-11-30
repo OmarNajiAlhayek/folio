@@ -648,8 +648,9 @@ export class SubmissionsService implements OnModuleInit {
     slug: string,
     user: RequestUser,
     issueId: string,
+    fileId: string,
   ): Promise<Submission> {
-    return this.copyeditWorkflow.publishSubmission(slug, user, issueId);
+    return this.copyeditWorkflow.publishSubmission(slug, user, issueId, fileId);
   }
 
   /**

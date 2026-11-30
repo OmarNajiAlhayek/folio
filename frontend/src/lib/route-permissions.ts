@@ -36,7 +36,10 @@ export const ROUTE_ACCESS_RULES: Array<{
   },
   {
     pattern: /^\/journal-manager\/users(\/|$)/,
-    permissions: PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+    permissions: [
+      PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+      PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
+    ],
   },
   {
     // Editors-in-chief reach this too; the API narrows it to their journals.

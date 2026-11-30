@@ -50,6 +50,9 @@ export function printSeedSummary(options: {
   console.log(
     'manager@folio.local         / Manager123!     roles: journal manager of econj',
   );
+  console.log(
+    'system@folio.local and reserve@folio.local / Manager123!  roles: system manager',
+  );
   console.log('reviewer@folio.dev          / Reviewer123!    roles: reviewer');
   console.log('reviewer2@folio.dev         / Reviewer123!    roles: reviewer');
   console.log('reviewer3@folio.dev         / Reviewer123!    roles: reviewer');
@@ -91,7 +94,7 @@ export function printSeedSummary(options: {
     `${press.journalsBySlug.size} journals × 3 issues (published 2025/2, published 2026/1, open 2026/2)`,
   );
   console.log(
-    `Copyeditor is on every journal (${press.membershipsCreated} new memberships). reviewer@folio.dev is economics only; reviewer2 is law only; reviewer3 has no journal. Each journal has its own manager, editor-in-chief, and a Research articles section.`,
+    `Copyeditor is on every journal (${press.membershipsCreated} new memberships). reviewer@folio.dev is economics only; reviewer2 serves law and education; reviewer3 has no journal. Each journal has its own manager, editor-in-chief, and a Research articles section.`,
   );
   console.log(
     `Placed ${placement.placed} demo submission(s) onto journals (${placement.publishedPlaced} into العدد 1، 2026).`,

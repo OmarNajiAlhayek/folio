@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { join } from 'node:path';
+import { resolveUploadRoot } from '../common/upload-root';
+import { BadRequestException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { SubmissionFile } from '../entities/submission-file.entity';
 
@@ -16,42 +21,43 @@ export async function clearPublicSubmissionFiles(
     .execute();
 }
 
-/**
- * Marks exactly one manuscript file as the public version of a submission.
- *
- * Publishing used to flip `isPublic` on every row with `kind: 'manuscript'`.
- * Authors upload under that kind at each stage — the original pre-review
- * submission, every revision round, every copyedit round — so publishing
- * exposed the whole history. Those earlier versions routinely carry tracked
- * changes and identifying metadata, and the public download route serves
- * `PUBLISHED && isPublic` without authenticating, so they were world-readable.
- *
- * Only the newest manuscript is published; every other file on the submission
- * is explicitly demoted, which also repairs rows left public by the old
- * behaviour when a submission is re-published.
- *
- * @returns the id of the published file, or null when there is no manuscript.
- */
+/** Bind the editor's approval to the selected PDF and its actual bytes. */
 export async function setPublishedManuscriptFile(
   em: EntityManager,
   submissionId: string,
-): Promise<string | null> {
+  fileId: string,
+  editorId: string,
+): Promise<void> {
   const repo = em.getRepository(SubmissionFile);
-
-  const newest = await repo.findOne({
-    where: { submissionId, kind: 'manuscript' },
-    order: { createdAt: 'DESC', id: 'DESC' },
-    select: ['id'],
+  if (!fileId) throw new BadRequestException('Select a final PDF galley');
+  const file = await repo.findOne({
+    where: {
+      id: fileId,
+      submissionId,
+      kind: 'manuscript',
+      mimeType: 'application/pdf',
+    },
+    lock: { mode: 'pessimistic_write' },
   });
-
-  // Demote everything first so a re-publish cannot leave an older version
-  // public alongside the current one.
-  await clearPublicSubmissionFiles(em, submissionId);
-
-  if (!newest) {
-    return null;
+  if (!file)
+    throw new BadRequestException(
+      'Select a PDF manuscript belonging to this submission',
+    );
+  const hash = createHash('sha256');
+  let bytes = 0;
+  for await (const raw of createReadStream(
+    join(resolveUploadRoot(), file.storageKey),
+  )) {
+    const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw));
+    hash.update(chunk);
+    bytes += chunk.length;
   }
-
-  await repo.update({ id: newest.id }, { isPublic: true });
-  return newest.id;
+  if (!bytes || bytes !== Number(file.sizeBytes))
+    throw new BadRequestException('The galley file is incomplete');
+  await clearPublicSubmissionFiles(em, submissionId);
+  await repo.update(file.id, { isPublic: true });
+  await em.query(
+    'INSERT INTO publication_approvals (submission_id, file_id, approved_by, sha256) VALUES ($1,$2,$3,$4)',
+    [submissionId, file.id, editorId, hash.digest('hex')],
+  );
 }
