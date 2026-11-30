@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 import { existsSync, mkdirSync, unlinkSync } from 'fs';
 import { join, extname } from 'path';
 import { randomUUID } from 'crypto';
@@ -116,15 +116,69 @@ export class SubmissionFileService {
     const existing = await this.filesRepo.find({
       where: { submissionId, kind },
     });
-    for (const row of existing) {
-      try {
-        unlinkSync(join(this.uploadRoot(), row.storageKey));
-      } catch {
-        /* ignore */
-      }
+    await this.removeSubmissionFileRowsThenUnlink(existing);
+  }
+
+  /**
+   * Deletes `SubmissionFile` rows inside a database transaction before unlinking
+   * unreferenced bytes on disk so a rejected database deletion never destroys
+   * approved or referenced artifacts.
+   */
+  private async removeSubmissionFileRowsThenUnlink(
+    rows: SubmissionFile[],
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    if (rows.some((row) => row.isPublic)) {
+      throw new BadRequestException({
+        message: 'Approved publication files cannot be deleted',
+        code: 'VALIDATION_ERROR',
+      });
     }
-    if (existing.length > 0) {
-      await this.filesRepo.remove(existing);
+
+    const keys = [...new Set(rows.map((row) => row.storageKey))];
+    let keysToUnlink: string[] = [];
+
+    const manager = this.filesRepo.manager as
+      | Partial<EntityManager>
+      | undefined;
+    if (typeof manager?.transaction === 'function') {
+      keysToUnlink = await manager.transaction(async (em) => {
+        const fileIds = rows.map((row) => row.id).filter(Boolean);
+        if (fileIds.length > 0 && typeof em.query === 'function') {
+          const approved = await em.query<Array<Record<string, unknown>>>(
+            'SELECT 1 FROM publication_approvals WHERE file_id = ANY($1::uuid[]) LIMIT 1',
+            [fileIds],
+          );
+          if (approved.length > 0) {
+            throw new BadRequestException({
+              message: 'Approved publication files cannot be deleted',
+              code: 'VALIDATION_ERROR',
+            });
+          }
+        }
+        const repo = em.getRepository(SubmissionFile);
+        await repo.remove(rows);
+        const unreferenced: string[] = [];
+        for (const key of keys) {
+          const remaining =
+            typeof repo.count === 'function'
+              ? await repo.count({ where: { storageKey: key } })
+              : 0;
+          if (remaining === 0) unreferenced.push(key);
+        }
+        return unreferenced;
+      });
+    } else {
+      await this.filesRepo.remove(rows);
+      keysToUnlink = keys;
+    }
+
+    for (const key of keysToUnlink) {
+      try {
+        unlinkSync(join(this.uploadRoot(), key));
+      } catch {
+        /* ignore missing file on disk */
+      }
     }
   }
 
@@ -698,12 +752,6 @@ export class SubmissionFileService {
         code: 'NOT_FOUND',
       });
     }
-    const path = join(this.uploadRoot(), file.storageKey);
-    try {
-      unlinkSync(path);
-    } catch {
-      /* ignore */
-    }
-    await this.filesRepo.remove(file);
+    await this.removeSubmissionFileRowsThenUnlink([file]);
   }
 }

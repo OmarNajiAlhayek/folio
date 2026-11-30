@@ -15,6 +15,7 @@ Now that Folio is a press of nine journals, a permission says *what* a staff use
 may do and a membership says *where*. RBAC stays university-wide; `journal_memberships`
 narrows it.
 
+- **`system_manager`** administers platform roles, email policy and audit access. Editorial access requires an independent journal appointment. Only a system manager can transfer a journal manager seat to a successor. The handover and its audit entry commit together.
 - **`journal_manager` is one seat per journal.** The membership is stored like
   the editor-in-chief seat. A manager sees the queue, titles, and sections of
   those journals only. Email templates, reminder policy, and the audit log stay

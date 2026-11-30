@@ -9,6 +9,7 @@ export const PERMISSION_SLUGS = {
   SUBMISSION_ASSIGN_COPYEDITOR: 'submission.assign_copyeditor',
   ASSIGNMENT_VIEW_OWN: 'assignment.view_own',
   REVIEW_SUBMIT: 'review.submit',
+  JOURNAL_MANAGE_STAFF: 'journal.manage_staff',
   USERS_MANAGE_ROLES: 'users.manage_roles',
   /** Global email templates, reminder policy, pipeline admin. */
   EMAIL_MANAGE_REMINDERS: 'email.manage_reminders',
@@ -89,6 +90,7 @@ export const ROLE_SLUGS = {
   SECTION_EDITOR: 'section_editor',
   /** Journal administration — users, email platform, queue oversight. */
   JOURNAL_MANAGER: 'journal_manager',
+  SYSTEM_MANAGER: 'system_manager',
   REVIEWER: 'reviewer',
   COPYEDITOR: 'copyeditor',
 } as const;

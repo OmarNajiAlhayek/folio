@@ -9,10 +9,10 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { MultiSelect } from '@/components/ui/multi-select';
 import { Spinner } from '@/components/ui/spinner';
-import { ROLE_SLUGS } from '@/lib/permissions';
+import { PERMISSION_SLUGS, ROLE_SLUGS } from '@/lib/permissions';
 import { useMe } from '@/lib/queries/auth';
-import { useJournalOptions } from '@/lib/queries/journals';
 import { useEditableJournals } from '@/lib/queries/journal-admin';
+import { useJournalOptions } from '@/lib/queries/journals';
 import { useJournalRoleHolders } from '@/lib/queries/users-admin';
 import { queryKeys } from '@/lib/query-keys';
 import { toast } from '@/lib/toast';
@@ -21,7 +21,10 @@ import { cn } from '@/lib/utils';
 
 /** The journal-scoped role being assigned; each has its own endpoint. */
 export type StaffJournalScope =
-  'section-editor' | 'editor' | 'journal-manager' | 'reviewer';
+  | 'section-editor'
+  | 'editor'
+  | 'journal-manager'
+  | 'reviewer';
 
 const SCOPE_PATH: Record<StaffJournalScope, string> = {
   'section-editor': 'section-editor-journals',
@@ -69,8 +72,11 @@ export function StaffJournalScopeEditor({ userId, scope }: Props) {
   const showApiError = useToastApiError();
   const queryClient = useQueryClient();
   const { data: journalOptions } = useJournalOptions();
-  const { data: editable } = useEditableJournals();
   const { data: me } = useMe();
+  const platform = me?.permissions.includes(
+    PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+  );
+  const { data: editable } = useEditableJournals(Boolean(me && !platform));
   const roleSlug = SCOPE_ROLE[scope];
   const singleton = SINGLETON_SCOPE.has(scope);
   const { data: holders } = useJournalRoleHolders(roleSlug, singleton);
@@ -92,14 +98,16 @@ export function StaffJournalScopeEditor({ userId, scope }: Props) {
         : scope === 'reviewer'
           ? 'reviewerJournals'
           : 'sectionEditorJournals';
-  const managedSlugs = useMemo(() => {
-    const slugs = new Set(
-      (editable ?? [])
-        .filter((journal) => journal.canEditTitles)
-        .map((journal) => journal.slug),
-    );
-    return slugs;
-  }, [editable]);
+  const managedSlugs = useMemo(
+    () =>
+      new Set(
+        (platform
+          ? (journalOptions ?? [])
+          : (editable ?? []).filter((journal) => journal.canEditTitles)
+        ).map((journal) => journal.slug),
+      ),
+    [journalOptions, editable, platform],
+  );
   const savedVisible = saved.filter((slug) => managedSlugs.has(slug));
 
   const load = useCallback(async () => {
@@ -132,17 +140,10 @@ export function StaffJournalScopeEditor({ userId, scope }: Props) {
     return () => window.removeEventListener('beforeunload', onLeave);
   }, [dirty]);
 
-  /**
-   * Handing over your last journal-manager seat leaves you with access to these
-   * pages but no journal; ask before doing that.
-   */
   function requestSave() {
-    if (scope === 'journal-manager' && managedSlugs.size > 0) {
-      const handedOver = journals.filter((slug) => managedSlugs.has(slug));
-      if (handedOver.length === managedSlugs.size) {
-        setConfirmHandover(true);
-        return;
-      }
+    if (scope === 'journal-manager') {
+      setConfirmHandover(true);
+      return;
     }
     void save();
   }
@@ -152,7 +153,12 @@ export function StaffJournalScopeEditor({ userId, scope }: Props) {
     try {
       const stored = await apiJson<string[]>(path, {
         method: 'PUT',
-        body: JSON.stringify({ journals }),
+        body: JSON.stringify({
+          journals: [
+            ...journals.filter((slug) => managedSlugs.has(slug)),
+            ...saved.filter((slug) => !managedSlugs.has(slug)),
+          ],
+        }),
       });
       setJournals(stored);
       setSaved(stored);
@@ -182,12 +188,10 @@ export function StaffJournalScopeEditor({ userId, scope }: Props) {
     const map = new Map<string, string>();
     for (const holder of holders ?? []) {
       if (holder.userId === userId) continue;
-      // The actor's own manager seat can be handed over from this card.
-      if (scope === 'journal-manager' && holder.userId === me?.id) continue;
       map.set(holder.journalSlug, holder.displayName);
     }
     return map;
-  }, [holders, userId, scope, me?.id]);
+  }, [holders, userId]);
 
   const visibleJournals = journals.filter((slug) => managedSlugs.has(slug));
   // "No journal yet" only when the person serves nowhere; someone who serves
@@ -200,6 +204,11 @@ export function StaffJournalScopeEditor({ userId, scope }: Props) {
     () =>
       (journalOptions ?? [])
         .filter((j) => managedSlugs.has(j.slug))
+        .filter(
+          (j) =>
+            (scope !== 'editor' && scope !== 'section-editor') ||
+            saved.includes(j.slug),
+        )
         .map((j) => {
           const title = locale === 'ar' ? j.titleAr : j.titleEn;
           const holderName = singleton ? holderBySlug.get(j.slug) : undefined;
@@ -208,10 +217,28 @@ export function StaffJournalScopeEditor({ userId, scope }: Props) {
             label: holderName
               ? `${title} — ${t('heldBy', { name: holderName })}`
               : title,
-            disabled: Boolean(holderName),
+            disabled:
+              scope === 'journal-manager'
+                ? saved.includes(j.slug) ||
+                  holders?.some(
+                    (holder) =>
+                      holder.journalSlug === j.slug && holder.userId === me?.id,
+                  )
+                : Boolean(holderName),
           };
         }),
-    [journalOptions, locale, holderBySlug, t, managedSlugs, singleton],
+    [
+      journalOptions,
+      locale,
+      holderBySlug,
+      t,
+      managedSlugs,
+      singleton,
+      scope,
+      saved,
+      holders,
+      me?.id,
+    ],
   );
 
   if (loadFailed) {

@@ -148,7 +148,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
     match: 'prefix',
     icon: Users,
     isVisible: ({ signedIn, perms }) =>
-      signedIn && perms.has(PERMISSION_SLUGS.USERS_MANAGE_ROLES),
+      signedIn &&
+      (perms.has(PERMISSION_SLUGS.USERS_MANAGE_ROLES) ||
+        perms.has(PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF)),
   },
   {
     href: '/journal-manager/email-settings',

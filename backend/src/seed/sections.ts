@@ -1,4 +1,4 @@
-import { DataSource, Not, type Repository } from 'typeorm';
+import { DataSource, In, Like, Not, type Repository } from 'typeorm';
 import { JournalMembership } from '../entities/journal-membership.entity';
 import { JournalSection } from '../entities/journal-section.entity';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
@@ -19,7 +19,7 @@ const OPEN_AR = 'مراجعات';
 
 /**
  * Reviewer membership is per journal. `reviewer@` is economics only,
- * `reviewer2` is law only, and `reviewer3` has none, so they cannot be invited.
+ * `reviewer2` serves law and education, and `reviewer3` has none, so they cannot be invited.
  * Re-seed drops any other reviewer memberships so the demo stays that shape.
  */
 export async function seedReviewerMemberships(
@@ -28,11 +28,15 @@ export async function seedReviewerMemberships(
   reviewers: User[],
 ): Promise<void> {
   const repo = dataSource.getRepository(JournalMembership);
-  await repo.delete({ roleSlug: ROLE_SLUGS.REVIEWER });
+  await repo.delete({
+    userId: In(reviewers.map((user) => user.id)),
+    roleSlug: ROLE_SLUGS.REVIEWER,
+  });
   const [reviewer, reviewer2] = reviewers;
   const econj = press.journalsBySlug.get('econj');
   const lawj = press.journalsBySlug.get('lawj');
-  if (!reviewer || !reviewer2 || !econj || !lawj) {
+  const eduj = press.journalsBySlug.get('eduj');
+  if (!reviewer || !reviewer2 || !econj || !lawj || !eduj) {
     throw new Error(
       'Seed: reviewer memberships need econj, lawj, and two reviewers',
     );
@@ -44,7 +48,7 @@ export async function seedReviewerMemberships(
   );
   await ensureStaffMemberships(
     dataSource,
-    [lawj],
+    [lawj, eduj],
     [{ userId: reviewer2.id, roleSlug: ROLE_SLUGS.REVIEWER }],
   );
 }
@@ -54,17 +58,13 @@ export async function seedReviewerMemberships(
  * section editor. Reviews has no editor, so a submitted paper there is
  * assigned to the editor-in-chief.
  */
-export async function seedSubmissionSections(
+export async function seedJournalSections(
   dataSource: DataSource,
   press: SeededPress,
   sectionEditorBySlug: Map<string, User>,
 ): Promise<void> {
   const sections = dataSource.getRepository(JournalSection);
   const links = dataSource.getRepository(SectionEditorLink);
-  const assignments = dataSource.getRepository(SectionEditorAssignment);
-  const submissions = dataSource.getRepository(Submission);
-  const memberships = dataSource.getRepository(JournalMembership);
-
   for (const [slug, journal] of press.journalsBySlug) {
     const editor = sectionEditorBySlug.get(slug);
     if (!editor) continue;
@@ -91,9 +91,18 @@ export async function seedSubmissionSections(
       );
     }
   }
+}
+
+export async function seedSubmissionSections(
+  dataSource: DataSource,
+): Promise<void> {
+  const sections = dataSource.getRepository(JournalSection);
+  const assignments = dataSource.getRepository(SectionEditorAssignment);
+  const submissions = dataSource.getRepository(Submission);
+  const memberships = dataSource.getRepository(JournalMembership);
 
   const rows = await submissions.find({
-    where: { status: Not(SubmissionStatus.DRAFT) },
+    where: { status: Not(SubmissionStatus.DRAFT), title: Like('[Demo]%') },
     select: ['id', 'journalId', 'status', 'authorId'],
   });
   const sectionRows = await sections.find();
@@ -134,7 +143,7 @@ export async function seedSubmissionSections(
   }
 
   const drafts = await submissions.find({
-    where: { status: SubmissionStatus.DRAFT },
+    where: { status: SubmissionStatus.DRAFT, title: Like('[Demo]%') },
     select: ['id', 'journalId', 'sectionId'],
   });
   for (const draft of drafts) {

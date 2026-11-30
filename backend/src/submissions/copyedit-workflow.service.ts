@@ -620,6 +620,7 @@ export class CopyeditWorkflowService {
     slug: string,
     user: RequestUser,
     issueId: string,
+    fileId: string,
   ): Promise<Submission> {
     assertCallerPermission(
       user,
@@ -635,6 +636,12 @@ export class CopyeditWorkflowService {
     }
     // No journal check: `submissions.journal_id` is NOT NULL since slice 6, so
     // the issue is always looked up inside the manuscript's own journal.
+    if (submissionConflictOfInterest(s, { id: user.sub, email: user.email })) {
+      throw new ForbiddenException({
+        message: 'Authors and contributors cannot publish their own manuscript',
+        code: 'COPYEDITOR_CONFLICT_OF_INTEREST',
+      });
+    }
     const issue = await this.journalIssues.getIssueAcceptingArticleOrThrow(
       s.journalId,
       issueId,
@@ -648,22 +655,12 @@ export class CopyeditWorkflowService {
         code: 'VALIDATION_ERROR',
       });
     }
-    const mine = assignments.some((a) => a.copyeditorId === user.sub);
-    const editorOverride = this.access.hasPerm(
+    assertCallerPermission(
       user,
       PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
+      'Journal editor required',
     );
-    if (!mine && !editorOverride) {
-      throw new ForbiddenException({
-        message: 'You are not assigned as copyeditor on this submission',
-        code: 'FORBIDDEN',
-      });
-    }
-    // The assigned copyeditor publishes the manuscript they were given.
-    // An editor override is a staff action and follows journal scope.
-    if (!mine) {
-      await this.access.assertStaffSubmissionScope(s, user);
-    }
+    await this.access.assertStaffSubmissionScope(s, user);
     const blocking = assignments.find(
       (a) => a.status !== CopyeditAssignmentStatus.READY_FOR_REVIEW,
     );
@@ -690,7 +687,7 @@ export class CopyeditWorkflowService {
       s.issueId = issue.id;
       // Only the final manuscript becomes public — never the whole revision
       // history. See publish-public-files.ts.
-      await setPublishedManuscriptFile(em, s.id);
+      await setPublishedManuscriptFile(em, s.id, fileId, user.sub);
       const row = await submissionRepo.save(s);
       const n = await this.events.enqueueSubmissionPublishedEvent(
         { submission: row },

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
+import { JournalMembership } from '../entities/journal-membership.entity';
 import { Journal } from '../entities/journal.entity';
 import { JournalSection } from '../entities/journal-section.entity';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
@@ -33,6 +34,22 @@ const OPEN_STATUSES = [
  */
 @Injectable()
 export class StaffReleaseService {
+  /** Use the appointment transaction for both routing reads and handover writes. */
+  forTransaction(em: EntityManager): StaffReleaseService {
+    const journals = em.getRepository(Journal);
+    return new StaffReleaseService(
+      journals,
+      em.getRepository(JournalSection),
+      em.getRepository(SectionEditorLink),
+      em.getRepository(SectionEditorAssignment),
+      em.getRepository(Submission),
+      new JournalMembershipService(
+        em.getRepository(JournalMembership),
+        journals,
+      ),
+    );
+  }
+
   constructor(
     @InjectRepository(Journal)
     private readonly journalsRepo: Repository<Journal>,

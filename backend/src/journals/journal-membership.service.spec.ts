@@ -242,58 +242,31 @@ describe('JournalMembershipService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('transfers a journal-manager seat the actor already holds', async () => {
-    membershipsRepo.find.mockImplementation(
-      (opts: { where: { userId?: unknown } }) => {
-        const userId = opts.where.userId;
-        if (userId === 'actor') {
-          return Promise.resolve([
-            {
-              userId: 'actor',
-              journalId: 'journal-engj',
-              roleSlug: 'journal_manager',
-            },
-            {
-              userId: 'actor',
-              journalId: 'journal-medj',
-              roleSlug: 'journal_manager',
-            },
-          ]);
-        }
-        if (userId === 'next') return Promise.resolve([]);
-        if (userId && typeof userId === 'object') {
-          return Promise.resolve([
-            { userId: 'next', journalId: 'journal-engj' },
-          ]);
-        }
-        return Promise.resolve([
-          {
-            userId: 'actor',
-            journalId: 'journal-engj',
-            user: { displayName: 'Current manager' },
-          },
-        ]);
-      },
-    );
+  it('rejects journal-manager transfers through scoped staff administration', async () => {
+    await expect(
+      service.setJournalSlugsWithinActor(
+        'actor',
+        'next',
+        ROLE_SLUGS.JOURNAL_MANAGER,
+        ['engj'],
+      ),
+    ).rejects.toThrow();
+    expect(membershipsRepo.save).not.toHaveBeenCalled();
+    expect(membershipsRepo.remove).not.toHaveBeenCalled();
+  });
 
-    const stored = await service.setJournalSlugsWithinActor(
-      'actor',
-      'next',
-      ROLE_SLUGS.JOURNAL_MANAGER,
-      ['engj'],
-    );
-
-    expect(membershipsRepo.remove).toHaveBeenCalledWith([
-      expect.objectContaining({ userId: 'actor', journalId: 'journal-engj' }),
-    ]);
-    expect(membershipsRepo.save).toHaveBeenCalledWith([
-      expect.objectContaining({
-        userId: 'next',
-        journalId: 'journal-engj',
-        roleSlug: ROLE_SLUGS.JOURNAL_MANAGER,
-      }),
-    ]);
-    expect(stored).toEqual(['engj']);
+  it('rejects a mixed-scope replacement before dropping any existing seat', async () => {
+    membershipsRepo.find.mockResolvedValue([{ journalId: 'journal-engj' }]);
+    await expect(
+      service.setJournalSlugsWithinActor(
+        'actor',
+        'target',
+        ROLE_SLUGS.REVIEWER,
+        ['engj', 'medj'],
+      ),
+    ).rejects.toMatchObject({ response: { code: 'JOURNAL_OUT_OF_SCOPE' } });
+    expect(membershipsRepo.remove).not.toHaveBeenCalled();
+    expect(membershipsRepo.save).not.toHaveBeenCalled();
   });
 
   it('lists who holds each singleton seat', async () => {

@@ -40,7 +40,6 @@ import type { SubmissionArticleType } from '@/lib/constructor-section-presets';
 import { constructorDraftHasMeaningfulContent } from '@/lib/constructor-import-merge';
 import { useConstructorDocxImport } from '@/lib/use-constructor-docx-import';
 import { useConstructorAttachedReimport } from '@/lib/use-constructor-attached-reimport';
-import { useConstructorCollab } from '@/lib/use-constructor-collab';
 import { normalizeConstructorContent } from '@/lib/constructor-content-normalize';
 import { useConstructorStyleGuidance } from '@/lib/use-constructor-style-guidance';
 import { LoadingCenter, Spinner } from '@/components/ui/spinner';
@@ -194,20 +193,6 @@ export default function SubmissionConstructorPage() {
     },
     [scheduleSave, guidance],
   );
-
-  useConstructorCollab({
-    slug,
-    enabled: canEdit,
-    content,
-    onRemoteContent: (remote, lastModified) => {
-      if (lastModified <= lastSavedJsonRef.current) return;
-      const normalized = normalizeConstructorContent(
-        ensureMandatoryConstructorSections(remote, guidance),
-      );
-      setContentState(normalized);
-      lastSavedJsonRef.current = JSON.stringify(normalized);
-    },
-  });
 
   const flushSave = useCallback(async () => {
     if (!canEdit || !sub) return;

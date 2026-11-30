@@ -275,24 +275,6 @@ export class ReviewWorkflowService {
       });
     }
 
-    const activeDup = await this.assignmentsRepo.findOne({
-      where: {
-        submissionId,
-        reviewerId,
-        round: submission.revisionRound ?? 0,
-        status: In([
-          AssignmentStatus.INVITED,
-          AssignmentStatus.ACCEPTED,
-          AssignmentStatus.COMPLETED,
-        ]),
-      },
-    });
-    if (activeDup) {
-      throw new BadRequestException({
-        message: 'Reviewer already assigned in this review round',
-        code: 'VALIDATION_ERROR',
-      });
-    }
     const assignmentSlug = await this.allocateAssignmentSlug(
       submission.slug,
       options?.assignmentSlug,
@@ -303,6 +285,24 @@ export class ReviewWorkflowService {
       .transaction(async (em) => {
         await this.assertReviewerCanTakeInvitation(em, reviewerId);
         const assignmentRepo = em.getRepository(ReviewAssignment);
+        const activeDup = await assignmentRepo.findOne({
+          where: {
+            submissionId,
+            reviewerId,
+            round: submission.revisionRound ?? 0,
+            status: In([
+              AssignmentStatus.INVITED,
+              AssignmentStatus.ACCEPTED,
+              AssignmentStatus.COMPLETED,
+            ]),
+          },
+        });
+        if (activeDup) {
+          throw new BadRequestException({
+            message: 'Reviewer already assigned in this review round',
+            code: 'VALIDATION_ERROR',
+          });
+        }
         const row = assignmentRepo.create({
           submissionId,
           reviewerId,

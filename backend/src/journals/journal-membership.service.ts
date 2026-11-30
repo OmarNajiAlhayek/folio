@@ -202,6 +202,7 @@ export class JournalMembershipService {
     userId: string,
     roleSlug: string,
     slugs: string[],
+    onlyRemove = false,
   ): Promise<string[]> {
     const journalIdBySlug = await this.journalIdBySlug();
     const wanted = new Map<string, string>();
@@ -212,6 +213,16 @@ export class JournalMembershipService {
 
     await this.membershipsRepo.manager.transaction(async (em) => {
       const repo = em.getRepository(JournalMembership);
+      if (onlyRemove) {
+        const current = await repo.find({
+          where: { userId, roleSlug },
+          lock: { mode: 'pessimistic_write' },
+        });
+        assertNoNewAppointments(wanted.keys(), current);
+        const dropped = current.filter((seat) => !wanted.has(seat.journalId));
+        if (dropped.length) await repo.remove(dropped);
+        return;
+      }
       if (ONE_PER_JOURNAL_ROLES.has(roleSlug) && wanted.size > 0) {
         const existing = await repo.find({
           where: { roleSlug, journalId: In([...wanted.keys()]) },
@@ -255,14 +266,20 @@ export class JournalMembershipService {
   /**
    * Replaces this user's journals for `roleSlug` only inside the journals
    * the actor manages. Seats on other journals stay. Slugs outside the
-   * actor's journals are ignored.
+   * actor's journals reject the whole replacement.
    */
   async setJournalSlugsWithinActor(
     actorUserId: string,
     userId: string,
     roleSlug: string,
     slugs: string[],
+    onlyRemove = false,
   ): Promise<string[]> {
+    if (userId === actorUserId || roleSlug === ROLE_SLUGS.JOURNAL_MANAGER) {
+      throw new ForbiddenException(
+        'A system manager must handle manager handovers independently',
+      );
+    }
     const actorJournalIds = await this.listJournalIdsForUser(
       actorUserId,
       ROLE_SLUGS.JOURNAL_MANAGER,
@@ -278,28 +295,35 @@ export class JournalMembershipService {
     const wantedIds = new Set<string>();
     for (const slug of slugs) {
       const journalId = journalIdBySlug.get(slug);
-      if (journalId && actorIds.has(journalId)) wantedIds.add(journalId);
+      if (!journalId || !actorIds.has(journalId)) {
+        throw new ForbiddenException({
+          message: 'You can only change appointments in journals you manage',
+          code: 'JOURNAL_OUT_OF_SCOPE',
+        });
+      }
+      wantedIds.add(journalId);
     }
 
     await this.membershipsRepo.manager.transaction(async (em) => {
       const repo = em.getRepository(JournalMembership);
+      if (onlyRemove) {
+        const current = await repo.find({
+          where: { userId, roleSlug, journalId: In(actorJournalIds) },
+          lock: { mode: 'pessimistic_write' },
+        });
+        assertNoNewAppointments(wantedIds, current);
+        const dropped = current.filter(
+          (seat) => !wantedIds.has(seat.journalId),
+        );
+        if (dropped.length) await repo.remove(dropped);
+        return;
+      }
       if (ONE_PER_JOURNAL_ROLES.has(roleSlug) && wantedIds.size > 0) {
         const existing = await repo.find({
           where: { roleSlug, journalId: In([...wantedIds]) },
           relations: { user: true },
         });
-        // The manager seat can only be written by the person who holds it.
-        // Giving it to someone else is a transfer: their row is released in
-        // this same transaction, so the journal is never left without a writer
-        // who can still reach this method.
-        const taken = existing.filter(
-          (row) =>
-            row.userId !== userId &&
-            !(
-              roleSlug === ROLE_SLUGS.JOURNAL_MANAGER &&
-              row.userId === actorUserId
-            ),
-        );
+        const taken = existing.filter((row) => row.userId !== userId);
         if (taken.length > 0) {
           const slugById = await this.slugByJournalId();
           throw new ConflictException({
@@ -312,14 +336,6 @@ export class JournalMembershipService {
             })),
           });
         }
-        const releasing = existing.filter(
-          (row) =>
-            roleSlug === ROLE_SLUGS.JOURNAL_MANAGER &&
-            row.userId === actorUserId &&
-            row.userId !== userId &&
-            wantedIds.has(row.journalId),
-        );
-        if (releasing.length > 0) await repo.remove(releasing);
       }
 
       const mine = await repo.find({ where: { userId, roleSlug } });
@@ -353,6 +369,19 @@ export class JournalMembershipService {
   private async journalIdBySlug(): Promise<Map<string, string>> {
     const journals = await this.journalsRepo.find({ select: ['id', 'slug'] });
     return new Map(journals.map((j) => [j.slug, j.id]));
+  }
+}
+
+function assertNoNewAppointments(
+  wanted: Iterable<string>,
+  current: JournalMembership[],
+): void {
+  const existing = new Set(current.map((seat) => seat.journalId));
+  if ([...wanted].some((id) => !existing.has(id))) {
+    throw new ConflictException({
+      message: 'The user must accept an invitation before joining this journal',
+      code: 'JOURNAL_APPOINTMENT_CONSENT_REQUIRED',
+    });
   }
 }
 

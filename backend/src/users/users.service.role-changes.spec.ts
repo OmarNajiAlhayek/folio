@@ -3,16 +3,20 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { UsersService, ROLE_INVITATION_TTL_DAYS } from './users.service';
 import { User } from '../entities/user.entity';
 import { OAuthIdentity } from '../entities/oauth-identity.entity';
+import { JournalMembership } from '../entities/journal-membership.entity';
+import { Journal } from '../entities/journal.entity';
 import {
   RoleInvitation,
   RoleInvitationStatus,
 } from '../entities/role-invitation.entity';
+import { UserRole } from '../entities/user-role.entity';
 import { JournalMembershipService } from '../journals/journal-membership.service';
 import { StaffReleaseService } from '../journals/staff-release.service';
 import { RbacService } from '../rbac/rbac.service';
@@ -113,7 +117,13 @@ describe('UsersService role changes', () => {
             findOne: roleInvFindOne,
             save: roleInvSave,
             manager: {
-              transaction: (fn: (em: unknown) => Promise<unknown>) => fn({}),
+              transaction: (fn: (em: unknown) => Promise<unknown>) =>
+                fn({
+                  getRepository: () => ({
+                    findOne: roleInvFindOne,
+                    save: roleInvSave,
+                  }),
+                }),
             },
           },
         },
@@ -287,13 +297,17 @@ describe('UsersService role changes', () => {
       expect(emitCreated).toHaveBeenCalledTimes(1);
     });
 
-    it('sends nothing when the person gives up their own role', async () => {
-      await service.setRolesForUser(
-        ACTOR,
-        [ROLE_SLUGS.AUTHOR, ROLE_SLUGS.REVIEWER],
-        ACTOR,
-      );
-      expect(assignRoles).toHaveBeenCalled();
+    it('rejects self-removal before changing access or sending messages', async () => {
+      await expect(
+        service.setRolesForUser(
+          ACTOR,
+          [ROLE_SLUGS.AUTHOR, ROLE_SLUGS.REVIEWER],
+          ACTOR,
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'SELF_ADMINISTRATION_FORBIDDEN' },
+      });
+      expect(assignRoles).not.toHaveBeenCalled();
       expect(enqueue).not.toHaveBeenCalled();
       expect(createIfAbsent).not.toHaveBeenCalled();
     });
@@ -359,11 +373,11 @@ describe('UsersService role changes', () => {
     it('cancels a pending invitation', async () => {
       const inv = { id: 'i1', status: RoleInvitationStatus.INVITED };
       roleInvFindOne.mockResolvedValue(inv);
-      await expect(service.cancelRoleInvitation(TARGET, 'i1')).resolves.toEqual(
-        {
-          ok: true,
-        },
-      );
+      await expect(
+        service.cancelRoleInvitation(TARGET, 'i1', ACTOR),
+      ).resolves.toEqual({
+        ok: true,
+      });
       expect(inv.status).toBe(RoleInvitationStatus.CANCELLED);
       expect(roleInvSave).toHaveBeenCalled();
     });
@@ -374,7 +388,7 @@ describe('UsersService role changes', () => {
         status: RoleInvitationStatus.ACCEPTED,
       });
       await expect(
-        service.cancelRoleInvitation(TARGET, 'i1'),
+        service.cancelRoleInvitation(TARGET, 'i1', ACTOR),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
@@ -392,6 +406,91 @@ describe('UsersService role changes', () => {
         service.acceptRoleInvitation(TARGET, 'i1'),
       ).rejects.toMatchObject({ response: { code: 'INVITATION_EXPIRED' } });
       expect(assignRoles).not.toHaveBeenCalled();
+    });
+
+    it('refuses to accept a legacy invitation with no target journal', async () => {
+      const legacyInv = {
+        id: 'i-legacy',
+        inviteeUserId: TARGET,
+        invitedByUserId: ACTOR,
+        roleSlug: ROLE_SLUGS.EDITOR,
+        journalId: null,
+        status: RoleInvitationStatus.INVITED,
+        createdAt: new Date(),
+      };
+      const userRoleExists = jest.fn().mockResolvedValue(true);
+      const roleInvRepo = (
+        service as unknown as {
+          roleInvRepo: { manager: { transaction: jest.Mock } };
+        }
+      ).roleInvRepo;
+      roleInvRepo.manager.transaction = jest.fn(
+        (fn: (em: unknown) => Promise<unknown>) =>
+          fn({
+            getRepository: (entity: unknown) => {
+              if (entity === UserRole) {
+                return { existsBy: userRoleExists };
+              }
+              return {
+                findOne: jest.fn().mockResolvedValue(legacyInv),
+                save: roleInvSave,
+              };
+            },
+          }),
+      );
+
+      await expect(
+        service.acceptRoleInvitation(TARGET, 'i-legacy'),
+      ).rejects.toMatchObject({
+        response: { code: 'INVITATION_MISSING_JOURNAL' },
+      });
+      expect(roleInvSave).not.toHaveBeenCalled();
+    });
+
+    it('rejects issuing an editor invitation for a journal whose editor seat is taken', async () => {
+      const roleInvRepo = (
+        service as unknown as {
+          roleInvRepo: { manager: { transaction: jest.Mock } };
+        }
+      ).roleInvRepo;
+      roleInvRepo.manager.transaction = jest.fn(
+        (fn: (em: unknown) => Promise<unknown>) =>
+          fn({
+            getRepository: (entity: unknown) => {
+              if (entity === UserRole) {
+                return { existsBy: jest.fn().mockResolvedValue(true) };
+              }
+              if (entity === User) {
+                return { findOne: jest.fn().mockResolvedValue({ id: TARGET }) };
+              }
+              if (entity === Journal) {
+                return {
+                  findOne: jest.fn().mockResolvedValue({
+                    id: 'j-econj',
+                    slug: 'econj',
+                    titleEn: 'Economics',
+                    titleAr: 'الاقتصاد',
+                    isActive: true,
+                  }),
+                };
+              }
+              if (entity === JournalMembership) {
+                return {
+                  existsBy: jest.fn().mockResolvedValue(false),
+                  findOneBy: jest
+                    .fn()
+                    .mockResolvedValue({ userId: 'other-editor' }),
+                };
+              }
+              return { findOne: roleInvFindOne, save: roleInvSave };
+            },
+          }),
+      );
+
+      await expect(
+        service.createRoleInvitation(ACTOR, TARGET, ROLE_SLUGS.EDITOR, 'econj'),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(enqueue).not.toHaveBeenCalled();
     });
   });
 });

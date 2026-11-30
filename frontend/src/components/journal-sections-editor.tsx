@@ -5,8 +5,6 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { apiJson } from '@/lib/api';
-import { fetchAdminUsers } from '@/lib/queries/users-admin';
-import { ROLE_SLUGS } from '@/lib/permissions';
 import { toast } from '@/lib/toast';
 import { useToastApiError } from '@/lib/use-toast-api-error';
 
@@ -44,21 +42,14 @@ export function JournalSectionsEditor({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const [sections, users] = await Promise.all([
+    const [sections, editors] = await Promise.all([
       apiJson<SectionRow[]>(`/journals/${encodeURIComponent(slug)}/sections`),
-      fetchAdminUsers({
-        role: ROLE_SLUGS.SECTION_EDITOR,
-        limit: 50,
-        offset: 0,
-      }),
+      apiJson<Candidate[]>(
+        `/journals/${encodeURIComponent(slug)}/section-editor-candidates`,
+      ),
     ]);
     setRows(sections);
-    setCandidates(
-      users.items.map((user) => ({
-        id: user.id,
-        displayName: user.displayName,
-      })),
-    );
+    setCandidates(editors);
   }, [slug]);
 
   useEffect(() => {

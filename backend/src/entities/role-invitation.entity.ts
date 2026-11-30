@@ -6,6 +6,7 @@ import {
   ManyToOne,
 } from 'typeorm';
 import { BaseEntity } from '../common/base.entity';
+import { Journal } from './journal.entity';
 import { User } from './user.entity';
 
 export enum RoleInvitationStatus {
@@ -34,6 +35,13 @@ export class RoleInvitation extends BaseEntity {
 
   @Column({ type: 'varchar', length: 32 })
   roleSlug: string;
+
+  @Column({ name: 'journal_id', type: 'uuid', nullable: true })
+  journalId: string | null;
+
+  @ManyToOne(() => Journal, { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'journal_id' })
+  journal: Journal | null;
 
   @Column({
     type: 'varchar',

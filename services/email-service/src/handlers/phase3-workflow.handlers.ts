@@ -167,12 +167,28 @@ export class Phase3WorkflowHandlers {
       );
       return { kind: 'nack-no-requeue', reason: 'bad idempotency key' };
     }
-    const roleLabel =
+    const baseRoleLabel =
       event.roleSlug === 'journal_manager'
-        ? 'journal manager'
+        ? event.emailLocale === 'ar'
+          ? ROLE_LABELS_AR.journal_manager
+          : 'journal manager'
         : event.roleSlug === 'editor'
-          ? 'editor'
-          : event.roleSlug;
+          ? event.emailLocale === 'ar'
+            ? ROLE_LABELS_AR.editor
+            : 'editor'
+          : event.roleSlug === 'section_editor'
+            ? event.emailLocale === 'ar'
+              ? ROLE_LABELS_AR.section_editor
+              : 'section editor'
+            : event.roleSlug;
+    const journalTitle = event.journal
+      ? event.emailLocale === 'ar'
+        ? event.journal.titleAr
+        : event.journal.titleEn
+      : undefined;
+    const roleLabel = journalTitle
+      ? `${baseRoleLabel} — ${journalTitle}`
+      : baseRoleLabel;
     return this.dispatch(event, {
       recipient: event.invitee.email,
       template: 'role-invitation',
@@ -180,6 +196,8 @@ export class Phase3WorkflowHandlers {
         inviteeDisplayName: event.invitee.displayName,
         invitedByDisplayName: event.invitedBy.displayName,
         roleLabel,
+        journalTitle: journalTitle ?? '',
+        journalSlug: event.journal?.slug ?? '',
         dashboardUrl: event.dashboardUrl,
       },
     });
@@ -192,8 +210,7 @@ export class Phase3WorkflowHandlers {
       );
       return { kind: 'nack-no-requeue', reason: 'bad idempotency key' };
     }
-    const labels =
-      event.emailLocale === 'ar' ? ROLE_LABELS_AR : ROLE_LABELS_EN;
+    const labels = event.emailLocale === 'ar' ? ROLE_LABELS_AR : ROLE_LABELS_EN;
     const roleLabels = event.roleSlugs
       .map((slug) => labels[slug] ?? slug)
       .join(event.emailLocale === 'ar' ? '، ' : ', ');

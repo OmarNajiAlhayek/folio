@@ -81,6 +81,26 @@ class AuditLogQueryDto {
   limit?: number = 20;
 }
 
+class HandoversQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  journalSlug?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => parseIntParam(value, 1))
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @IsOptional()
+  @Transform(({ value }) => parseIntParam(value, 20))
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number = 20;
+}
+
 @ApiTags('audit')
 @Controller('audit')
 @UseGuards(AuthGuard('jwt'), PermissionsGuard)
@@ -92,5 +112,11 @@ export class AuditController {
   @Permissions(PERMISSION_SLUGS.AUDIT_LOG_VIEW)
   getLogs(@Query() query: AuditLogQueryDto) {
     return this.auditLogService.findAll(query);
+  }
+
+  @Get('handovers')
+  @Permissions(PERMISSION_SLUGS.AUDIT_LOG_VIEW)
+  getHandovers(@Query() query: HandoversQueryDto) {
+    return this.auditLogService.findHandovers(query);
   }
 }

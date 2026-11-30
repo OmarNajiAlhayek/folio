@@ -69,6 +69,15 @@ export class JournalAdminController {
     return this.sections.listForManager(user, slug);
   }
 
+  @Get(':slug/section-editor-candidates')
+  @Permissions(PERMISSION_SLUGS.JOURNAL_EDIT_METADATA)
+  listSectionEditorCandidates(
+    @CurrentUser() user: RequestUser,
+    @Param('slug') slug: string,
+  ) {
+    return this.sections.listEditorCandidates(user, slug);
+  }
+
   @Post(':slug/sections')
   @Permissions(PERMISSION_SLUGS.JOURNAL_EDIT_METADATA)
   createSection(

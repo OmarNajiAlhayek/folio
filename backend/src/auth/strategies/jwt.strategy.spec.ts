@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { RevokedTokensService } from '../revoked-tokens.service';
 import { JwtStrategy } from './jwt.strategy';
+import { RbacService } from '../../rbac/rbac.service';
 
 describe('JwtStrategy', () => {
   let strategy: JwtStrategy;
@@ -13,6 +14,12 @@ describe('JwtStrategy', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         JwtStrategy,
+        {
+          provide: RbacService,
+          useValue: {
+            getEffectiveForUser: jest.fn().mockResolvedValue(validPayload),
+          },
+        },
         {
           provide: ConfigService,
           useValue: { getOrThrow: () => 'test-secret' },
@@ -52,9 +59,15 @@ describe('JwtStrategy', () => {
     );
   });
 
-  it('returns RequestUser from payload claims when jti is valid', async () => {
+  it('drops obsolete permissions from a still-valid token', async () => {
     revokedTokens.isRevoked.mockResolvedValue(false);
-    await expect(strategy.validate(validPayload)).resolves.toEqual({
+    await expect(
+      strategy.validate({
+        ...validPayload,
+        roleSlugs: ['author', 'journal_manager'],
+        permissionSlugs: ['submission.manage_own', 'users.manage_roles'],
+      }),
+    ).resolves.toEqual({
       sub: 'u1',
       email: 'a@b.c',
       roleSlugs: ['author'],

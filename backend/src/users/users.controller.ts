@@ -19,7 +19,7 @@ import { AllowAuthenticated } from '../common/decorators/allow-authenticated.dec
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import type { RequestUser } from '../common/types/request-user';
-import { PERMISSION_SLUGS } from '../rbac/permission-slugs';
+import { PERMISSION_SLUGS, ROLE_SLUGS } from '../rbac/permission-slugs';
 import { CreateRoleInvitationDto } from './dto/create-role-invitation.dto';
 import { ListUsersQueryDto } from './dto/list-users.query.dto';
 import { UpdateUserRolesDto } from './dto/update-user-roles.dto';
@@ -35,17 +35,26 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get()
-  @Permissions(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
-  listForRoleAdmin(@Query() query: ListUsersQueryDto) {
-    return this.usersService.listForRoleAdmin({
-      q: query.q,
-      role: query.role,
-      joinedFrom: query.joinedFrom,
-      joinedTo: query.joinedTo,
-      tzOffset: query.tzOffset,
-      limit: query.limit ?? 20,
-      offset: query.offset ?? 0,
-    });
+  @Permissions(
+    PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+    PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
+  )
+  listForRoleAdmin(
+    @Query() query: ListUsersQueryDto,
+    @CurrentUser() actor: RequestUser,
+  ) {
+    return this.usersService.listForRoleAdmin(
+      {
+        q: query.q,
+        role: query.role,
+        joinedFrom: query.joinedFrom,
+        joinedTo: query.joinedTo,
+        tzOffset: query.tzOffset,
+        limit: query.limit ?? 20,
+        offset: query.offset ?? 0,
+      },
+      actor,
+    );
   }
 
   @Get('me/role-invitations')
@@ -67,9 +76,15 @@ export class UsersController {
   }
 
   @Get('journal-role-holders')
-  @Permissions(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
-  journalRoleHolders(@Query() query: JournalRoleHoldersQueryDto) {
-    return this.usersService.listJournalRoleHolders(query.roleSlug);
+  @Permissions(
+    PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+    PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
+  )
+  journalRoleHolders(
+    @Query() query: JournalRoleHoldersQueryDto,
+    @CurrentUser() actor: RequestUser,
+  ) {
+    return this.usersService.listJournalRoleHolders(query.roleSlug, actor);
   }
 
   @Get(':id/section-editor-journals')
@@ -81,18 +96,26 @@ export class UsersController {
     // Staff assignments are not public: the person themself or a role admin.
     if (
       id !== actor.sub &&
-      !actor.permissionSlugs.includes(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
+      !actor.permissionSlugs.includes(PERMISSION_SLUGS.USERS_MANAGE_ROLES) &&
+      !actor.permissionSlugs.includes(PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF)
     ) {
       throw new ForbiddenException({
         message: 'You cannot view this user’s journal assignments',
         code: 'FORBIDDEN',
       });
     }
-    return this.usersService.getSectionEditorJournals(id);
+    return this.usersService.visibleJournalScope(
+      id,
+      ROLE_SLUGS.SECTION_EDITOR,
+      actor,
+    );
   }
 
   @Put(':id/section-editor-journals')
-  @Permissions(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
+  @Permissions(
+    PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+    PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
+  )
   setSectionEditorJournals(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SetSectionEditorJournalsDto,
@@ -106,13 +129,22 @@ export class UsersController {
   }
 
   @Get(':id/editor-journals')
-  @Permissions(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
-  getEditorJournals(@Param('id', ParseUUIDPipe) id: string) {
-    return this.usersService.getEditorJournals(id);
+  @Permissions(
+    PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+    PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
+  )
+  getEditorJournals(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: RequestUser,
+  ) {
+    return this.usersService.visibleJournalScope(id, ROLE_SLUGS.EDITOR, actor);
   }
 
   @Put(':id/editor-journals')
-  @Permissions(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
+  @Permissions(
+    PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+    PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
+  )
   setEditorJournals(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SetSectionEditorJournalsDto,
@@ -142,13 +174,26 @@ export class UsersController {
   }
 
   @Get(':id/reviewer-journals')
-  @Permissions(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
-  getReviewerJournals(@Param('id', ParseUUIDPipe) id: string) {
-    return this.usersService.getReviewerJournals(id);
+  @Permissions(
+    PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+    PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
+  )
+  getReviewerJournals(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: RequestUser,
+  ) {
+    return this.usersService.visibleJournalScope(
+      id,
+      ROLE_SLUGS.REVIEWER,
+      actor,
+    );
   }
 
   @Put(':id/reviewer-journals')
-  @Permissions(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
+  @Permissions(
+    PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+    PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
+  )
   setReviewerJournals(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SetSectionEditorJournalsDto,
@@ -164,7 +209,12 @@ export class UsersController {
     @Body() dto: CreateRoleInvitationDto,
     @CurrentUser() user: RequestUser,
   ) {
-    return this.usersService.createRoleInvitation(user.sub, id, dto.roleSlug);
+    return this.usersService.createRoleInvitation(
+      user.sub,
+      id,
+      dto.roleSlug,
+      dto.journalSlug,
+    );
   }
 
   @Delete(':id/role-invitations/:invitationId')
@@ -172,8 +222,9 @@ export class UsersController {
   cancelRoleInvitation(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('invitationId', ParseUUIDPipe) invitationId: string,
+    @CurrentUser() actor: RequestUser,
   ) {
-    return this.usersService.cancelRoleInvitation(id, invitationId);
+    return this.usersService.cancelRoleInvitation(id, invitationId, actor.sub);
   }
 
   @Patch(':id/roles')

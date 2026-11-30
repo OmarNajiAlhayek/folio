@@ -129,7 +129,7 @@ async function bootstrap() {
     SwaggerModule.setup('api-docs', app, document);
   }
 
-  await app.listen(port);
+  await app.listen(port, config.get<string>('BIND_ADDRESS', '::'));
   const baseUrl = await app.getUrl();
   logger.log(
     `Application is listening on port ${port} — API base: ${baseUrl}/api/v1`,

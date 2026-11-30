@@ -30,7 +30,6 @@ Map SLO burn rates to Grafana/Datadog when `OTEL_TRACES_EXPORTER=otlp` points at
 
 - Frontend Web Vitals / SSR (optional: Lighthouse CI, Playwright performance API)
 - MinIO upload bandwidth (file-upload k6 measures API accept latency only)
-- WebSocket constructor collab (no trace propagation yet — see [`OBSERVABILITY.md`](./OBSERVABILITY.md))
 - pgvector HNSW at high embedding volume (partially covered by ai-grpc bench)
 
 ## Related

@@ -1992,6 +1992,7 @@ export default function SubmissionDetailPage() {
 
           {sub && me && (
             <CopyeditSection
+              files={sub.files ?? []}
               submissionSlug={sub.slug}
               submissionStatus={sub.status}
               isAuthor={isAuthor}

@@ -64,6 +64,10 @@ export class RbacService implements OnModuleInit {
         description: 'Submit a review for an assignment',
       },
       {
+        slug: PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
+        description: 'Manage staff appointments in assigned journals',
+      },
+      {
         slug: PERMISSION_SLUGS.USERS_MANAGE_ROLES,
         description: 'Assign roles to users',
       },
@@ -119,6 +123,7 @@ export class RbacService implements OnModuleInit {
 
     const roleDefs: { slug: string; name: string }[] = [
       { slug: ROLE_SLUGS.AUTHOR, name: 'Author' },
+      { slug: ROLE_SLUGS.SYSTEM_MANAGER, name: 'System manager' },
       { slug: ROLE_SLUGS.EDITOR, name: 'Editor' },
       { slug: ROLE_SLUGS.SECTION_EDITOR, name: 'Section Editor' },
       { slug: ROLE_SLUGS.JOURNAL_MANAGER, name: 'Journal manager' },
@@ -152,6 +157,7 @@ export class RbacService implements OnModuleInit {
       PERMISSION_SLUGS.EMAIL_MANAGE_ASSIGNMENT_REMINDERS,
     ];
     const journalManagerPerms = [
+      PERMISSION_SLUGS.JOURNAL_MANAGE_STAFF,
       PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
       PERMISSION_SLUGS.SUBMISSION_CHANGE_STATUS,
       PERMISSION_SLUGS.SUBMISSION_ASSIGN_REVIEWER,
@@ -161,10 +167,7 @@ export class RbacService implements OnModuleInit {
       // own journals.
       PERMISSION_SLUGS.SUBMISSION_ASSIGN_COPYEDITOR,
       PERMISSION_SLUGS.COPYEDIT_PUBLISH,
-      PERMISSION_SLUGS.USERS_MANAGE_ROLES,
-      PERMISSION_SLUGS.EMAIL_MANAGE_REMINDERS,
       PERMISSION_SLUGS.EMAIL_MANAGE_ASSIGNMENT_REMINDERS,
-      PERMISSION_SLUGS.AUDIT_LOG_VIEW,
       // Titles, ISSNs, aims and scope of the journals this manager holds.
       // An editor-in-chief keeps metadata only, and only on their journals.
       PERMISSION_SLUGS.JOURNAL_EDIT_METADATA,
@@ -177,7 +180,6 @@ export class RbacService implements OnModuleInit {
     const copyeditorPerms = [
       PERMISSION_SLUGS.COPYEDIT_VIEW_QUEUE,
       PERMISSION_SLUGS.COPYEDIT_SUBMIT_NOTE,
-      PERMISSION_SLUGS.COPYEDIT_PUBLISH,
     ];
 
     const authorPerms = [PERMISSION_SLUGS.SUBMISSION_MANAGE_OWN];
@@ -185,6 +187,14 @@ export class RbacService implements OnModuleInit {
     await this.batchSyncRolePermissions(
       [
         { roleSlug: ROLE_SLUGS.AUTHOR, permissionSlugs: authorPerms },
+        {
+          roleSlug: ROLE_SLUGS.SYSTEM_MANAGER,
+          permissionSlugs: [
+            PERMISSION_SLUGS.USERS_MANAGE_ROLES,
+            PERMISSION_SLUGS.EMAIL_MANAGE_REMINDERS,
+            PERMISSION_SLUGS.AUDIT_LOG_VIEW,
+          ],
+        },
         { roleSlug: ROLE_SLUGS.EDITOR, permissionSlugs: editorPerms },
         {
           roleSlug: ROLE_SLUGS.SECTION_EDITOR,

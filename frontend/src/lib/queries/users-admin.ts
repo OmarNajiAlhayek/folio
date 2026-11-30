@@ -69,12 +69,13 @@ export async function changeUserRoles(
 export async function createRoleInvitation(
   userId: string,
   roleSlug: 'editor' | 'journal_manager' | 'section_editor',
+  journalSlug: string,
 ): Promise<{ id: string }> {
   return apiJson<{ id: string }>(
     `/users/${encodeURIComponent(userId)}/role-invitations`,
     {
       method: 'POST',
-      body: JSON.stringify({ roleSlug }),
+      body: JSON.stringify({ roleSlug, journalSlug }),
     },
   );
 }

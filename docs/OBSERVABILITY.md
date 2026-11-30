@@ -58,7 +58,7 @@ AMQP consumers run handlers inside `context.with(...)` so log mixins receive `tr
 ## Known limitations
 
 - **Outbox drainer** starts a root `outbox.drain` span. Rows published from an HTTP request are not linked back via span links — the async path is intentionally orphaned from the original HTTP trace. Use `jobId` / `idempotencyKey` in event payloads for business correlation.
-- **WebSocket** (constructor collab) does not yet propagate trace context.
+- Cross-device constructor editing is deferred in v1.
 - **Frontend** sends `X-Request-Id` on authenticated API calls; public fetches may omit it (backend generates one).
 
 ## Local development

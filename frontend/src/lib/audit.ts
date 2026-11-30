@@ -71,3 +71,30 @@ export type AuditLogListResult = {
   page: number;
   limit: number;
 };
+
+export type HandoverAuditActor = {
+  id: string;
+  displayName: string | null;
+  email: string | null;
+};
+
+export type JournalManagerHandoverRow = {
+  id: string;
+  recordedAt: string;
+  journal: {
+    id: string;
+    slug: string;
+    titleEn: string;
+    titleAr: string;
+  };
+  actor: HandoverAuditActor;
+  previousManager: HandoverAuditActor | null;
+  newManager: HandoverAuditActor;
+};
+
+export type JournalManagerHandoverListResult = {
+  items: JournalManagerHandoverRow[];
+  total: number;
+  page: number;
+  limit: number;
+};

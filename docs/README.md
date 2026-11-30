@@ -44,6 +44,7 @@ codebase? Read [`ARCHITECTURE.md`](./ARCHITECTURE.md), then
 
 | Document | Purpose |
 |----------|---------|
+| [`plans/production-readiness-gap-plan.md`](./plans/production-readiness-gap-plan.md) | Verified gap register, policy decisions, remediation sequence, and acceptance checks |
 | [`plans/ai-service.md`](./plans/ai-service.md) | AI microservice architecture, gRPC services, feature flags |
 | [`plans/email-service.md`](./plans/email-service.md) | Email pipeline, RabbitMQ topology, handler state machine |
 | [`plans/email-phase-2-events.md`](./plans/email-phase-2-events.md) | Submission/decision email design (implemented) |

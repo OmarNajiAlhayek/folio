@@ -179,6 +179,19 @@ export async function seedJournalManagers(options: {
 }): Promise<void> {
   const { ctx, press } = options;
   const { dataSource, usersService, rbacService } = ctx;
+  for (const [index, email] of [
+    'system@folio.local',
+    'reserve@folio.local',
+  ].entries()) {
+    await ensureUser(usersService, rbacService, {
+      email,
+      displayName:
+        index === 0 ? 'System administrator' : 'Reserve administrator',
+      password: SEEDED_MANAGER_PASSWORD,
+      roleSlugs: [ROLE_SLUGS.SYSTEM_MANAGER],
+      profile: { orcid: devOrcid(9000 + index), willingToReview: false },
+    });
+  }
   let orcidSerial = 200;
   for (const entry of JOURNAL_CATALOG) {
     const journal = press.journalsBySlug.get(entry.slug);

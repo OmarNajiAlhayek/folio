@@ -1,3 +1,6 @@
+import type { DataSource } from 'typeorm';
+import { JournalSection } from '../entities/journal-section.entity';
+import type { SubmissionsService } from '../submissions/submissions.service';
 import type { CreateSubmissionDto } from '../submissions/dto/create-submission.dto';
 import { SubmissionArticleType } from '../entities/submission-article-type.enum';
 import {
@@ -169,4 +172,18 @@ export function sampleJournalMetadata(
     aiUsageStatement:
       'Generative AI was not used to draft the manuscript or analyze data.',
   };
+}
+
+/** Use the same section selection and routing as the author submission form. */
+export async function createSampleSubmission(
+  db: DataSource,
+  submissions: SubmissionsService,
+  authorId: string,
+  dto: CreateSubmissionDto,
+) {
+  const section = await db.getRepository(JournalSection).findOneByOrFail({
+    journalId: dto.journalId,
+    nameEn: dto.title === SAMPLE_QUEUE_TITLE ? 'Reviews' : 'Research articles',
+  });
+  return submissions.create(authorId, { ...dto, sectionId: section.id });
 }

@@ -283,7 +283,25 @@ describe('SubmissionsService.submit (constructor files)', () => {
     jest.restoreAllMocks();
   });
 
-  it('attaches manuscript_constructor from constructor on submit before file check', async () => {
+  it('keeps existing attachments when revision metadata fails validation', async () => {
+    submissionsRepo.findOne.mockResolvedValueOnce({
+      ...draftConstructorRow(),
+      status: SubmissionStatus.REVISIONS_REQUESTED,
+      originalityConfirmed: false,
+    });
+    await expect(
+      service.submit('constructor-paper', authorUser, {
+        presentConstructorManuscript: true,
+        presentUploadedManuscript: false,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'SUBMISSION_INCOMPLETE_ORIGINALITY' },
+    });
+    expect(generateDocx).not.toHaveBeenCalled();
+    expect(filesRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('attaches manuscript_constructor after validation on submit', async () => {
     filesRepo.find.mockResolvedValue([
       { kind: 'manuscript_constructor' },
     ] as SubmissionFile[]);

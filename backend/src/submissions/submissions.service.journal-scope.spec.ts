@@ -486,7 +486,7 @@ describe('Submission journal scope', () => {
       );
     });
 
-    it('scopes an editor publish and leaves the assigned copyeditor alone', async () => {
+    it('requires journal editorial scope to publish', async () => {
       submission.status = SubmissionStatus.COPYEDITING;
       copyeditFind.mockResolvedValue([
         {
@@ -496,14 +496,24 @@ describe('Submission journal scope', () => {
       ]);
 
       await expectOutOfScope(
-        copyedit.publishSubmission(submission.slug, editorEngj, 'issue-1'),
+        copyedit.publishSubmission(
+          submission.slug,
+          editorEngj,
+          'issue-1',
+          'file-1',
+        ),
       );
       expect(transaction).not.toHaveBeenCalled();
 
       await expect(
-        copyedit.publishSubmission(submission.slug, copyeditor, 'issue-1'),
-      ).rejects.toThrow('reached-write');
-      expect(transaction).toHaveBeenCalled();
+        copyedit.publishSubmission(
+          submission.slug,
+          copyeditor,
+          'issue-1',
+          'file-1',
+        ),
+      ).rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
+      expect(transaction).not.toHaveBeenCalled();
     });
 
     it('scopes retraction', async () => {
