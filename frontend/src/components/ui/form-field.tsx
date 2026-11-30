@@ -18,6 +18,7 @@ type FormFieldProps = {
   children: ReactNode;
   className?: string;
   required?: boolean;
+  inputDir?: 'ltr' | 'rtl';
 };
 
 export function FormField({
@@ -29,6 +30,7 @@ export function FormField({
   children,
   className,
   required,
+  inputDir,
 }: FormFieldProps) {
   const errorMsg = getErrorMessage(error);
   return (
@@ -41,7 +43,7 @@ export function FormField({
           </span>
         )}
       </span>
-      <div className="relative flex items-center">
+      <div dir={inputDir} className="relative flex items-center">
         {icon && (
           <div
             className="pointer-events-none absolute start-3 z-10 text-ink/35"

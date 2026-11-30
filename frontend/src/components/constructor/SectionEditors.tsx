@@ -356,6 +356,7 @@ function AuthorsEditor({
                 placeholder={t('authorSpecialization')}
               />
               <input
+                dir="ltr"
                 disabled={readOnly}
                 value={a.email}
                 onChange={(e) => update(idx, { email: e.target.value })}
@@ -1305,6 +1306,7 @@ function ReferencesEditor({
                   </button>
                 </div>
                 <input
+                  dir="ltr"
                   disabled={readOnly}
                   value={item.doi ?? ''}
                   onChange={(e) =>

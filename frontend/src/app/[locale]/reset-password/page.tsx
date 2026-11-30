@@ -120,10 +120,15 @@ function ResetPasswordForm() {
           onSubmit={handleSubmit(onSubmit)}
           className="mt-6 flex flex-col gap-4"
         >
-          <FormField label={t('newPassword')} error={errors.password}>
+          <FormField
+            label={t('newPassword')}
+            error={errors.password}
+            inputDir="ltr"
+          >
             <PasswordInputWithToggle
               {...register('password')}
               autoComplete="new-password"
+              dir="ltr"
               aria-invalid={!!errors.password}
               inputClassName={fieldCls(!!errors.password)}
               showLabel={t('showPassword')}
@@ -134,10 +139,12 @@ function ResetPasswordForm() {
           <FormField
             label={t('confirmPassword')}
             error={errors.confirmPassword}
+            inputDir="ltr"
           >
             <PasswordInputWithToggle
               {...register('confirmPassword')}
               autoComplete="new-password"
+              dir="ltr"
               aria-invalid={!!errors.confirmPassword}
               inputClassName={fieldCls(!!errors.confirmPassword)}
               showLabel={t('showPassword')}

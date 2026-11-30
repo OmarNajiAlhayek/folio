@@ -105,11 +105,12 @@ export function OrcidAccountCard({ me }: OrcidAccountCardProps) {
             className="space-y-3 border-t border-ink/8 pt-4"
           >
             <p className="text-sm text-ink/70">{t('setPasswordBlurb')}</p>
-            <FormField label={t('newPassword')}>
+            <FormField label={t('newPassword')} inputDir="ltr">
               <PasswordInputWithToggle
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
+                dir="ltr"
                 minLength={8}
                 required
                 inputClassName="w-full rounded-xl border border-ink/15 bg-paper/60 px-3 py-2.5 text-sm"

@@ -1288,6 +1288,7 @@ export const SubmissionMetadataForm = forwardRef<
                       <span>{t('authorEmail')}</span>
                       <Input
                         type="email"
+                        dir="ltr"
                         {...register(`contributors.${idx}.email`)}
                         className={fieldInputCls(false, inputVariant)}
                       />

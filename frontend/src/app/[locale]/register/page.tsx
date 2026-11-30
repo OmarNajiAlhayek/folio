@@ -262,12 +262,14 @@ function RegisterForm() {
                   error={errors.email}
                   hint={t('emailInstitutionalHint')}
                   icon={<Mail className="size-4" aria-hidden />}
+                  inputDir="ltr"
                 >
                   <Input
                     {...register('email')}
                     type="text"
                     inputMode="email"
                     autoComplete="email"
+                    dir="ltr"
                     aria-invalid={!!errors.email}
                     error={!!errors.email}
                   />
@@ -277,10 +279,12 @@ function RegisterForm() {
                   label={t('passwordMin')}
                   error={errors.password}
                   icon={<Lock className="size-4" aria-hidden />}
+                  inputDir="ltr"
                 >
                   <PasswordInputWithToggle
                     {...register('password')}
                     autoComplete="new-password"
+                    dir="ltr"
                     aria-invalid={!!errors.password}
                     inputClassName={inputFieldClass(!!errors.password)}
                     showLabel={t('showPassword')}
@@ -316,6 +320,7 @@ function RegisterForm() {
                   error={errors.orcid}
                   hint={t('orcidHint')}
                   required
+                  inputDir="ltr"
                   icon={
                     <div className="flex size-4 items-center justify-center rounded-full bg-[#A6C307] text-[8px] font-bold tracking-tighter text-white">
                       iD
@@ -324,6 +329,7 @@ function RegisterForm() {
                 >
                   <Input
                     {...register('orcid')}
+                    dir="ltr"
                     placeholder="0000-0000-0000-0000"
                     aria-invalid={!!errors.orcid}
                     error={!!errors.orcid}
