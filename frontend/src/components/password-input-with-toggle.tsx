@@ -21,17 +21,26 @@ export const PasswordInputWithToggle = forwardRef<
   HTMLInputElement,
   PasswordInputWithToggleProps
 >(function PasswordInputWithToggle(
-  { inputClassName, className, showLabel, hideLabel, autoComplete, ...rest },
+  {
+    inputClassName,
+    className,
+    showLabel,
+    hideLabel,
+    autoComplete,
+    dir,
+    ...rest
+  },
   ref,
 ) {
   const [visible, setVisible] = useState(false);
 
   return (
-    <div className={cn('relative w-full', className)}>
+    <div dir={dir} className={cn('relative w-full', className)}>
       <input
         ref={ref}
         type={visible ? 'text' : 'password'}
         autoComplete={autoComplete}
+        dir={dir}
         className={cn('w-full pe-10', inputClassName)}
         {...rest}
       />

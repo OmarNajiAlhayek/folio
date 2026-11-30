@@ -60,12 +60,14 @@ function ForgotPasswordForm() {
             label={t('email')}
             error={errors.email}
             icon={<Mail className="size-4" aria-hidden />}
+            inputDir="ltr"
           >
             <Input
               {...register('email')}
               type="text"
               inputMode="email"
               autoComplete="email"
+              dir="ltr"
               aria-invalid={!!errors.email}
               error={!!errors.email}
             />
