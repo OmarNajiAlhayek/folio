@@ -26,7 +26,6 @@ import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui/spinner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SkeletonBusyRegion } from '@/components/ui/skeleton-loading-status';
-import { ScrollArea } from '@/components/ui/scroll-area';
 
 const TABS: NotificationFilter[] = ['all', 'unread', 'read'];
 
@@ -346,148 +345,146 @@ export default function NotificationsPage() {
 
       {/* Date Grouped Activity Feed */}
       {!listQuery.isLoading && items.length > 0 && (
-        <ScrollArea className="max-h-160 pe-2" aria-live="polite">
-          <div className="space-y-6 pb-2">
-            {groupedSections.map((section) => (
-              <div key={section.key} className="space-y-3">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-ink/50 px-1">
-                  {getDateGroupTitle(section.key, t)}
-                </h2>
-                <motion.ul
-                  className="space-y-2.5"
-                  initial="hidden"
-                  animate="visible"
-                  variants={{
-                    hidden: {},
-                    visible: { transition: { staggerChildren: 0.05 } },
-                  }}
-                >
-                  {section.items.map((item) => {
-                    const isUnread = !item.readAt;
-                    const title = formatNotificationTitle(
-                      t,
-                      item.titleKey,
-                      item.params,
-                    );
-                    const body = formatNotificationBody(
-                      t,
-                      item.bodyKey,
-                      item.params,
-                    );
-                    const { bg: visualBg, icon: VisualIcon } =
-                      getNotificationVisuals(item.type, item.params);
+        <div className="space-y-6 pb-2" aria-live="polite">
+          {groupedSections.map((section) => (
+            <div key={section.key} className="space-y-3">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-ink/50 px-1">
+                {getDateGroupTitle(section.key, t)}
+              </h2>
+              <motion.ul
+                className="space-y-2.5"
+                initial="hidden"
+                animate="visible"
+                variants={{
+                  hidden: {},
+                  visible: { transition: { staggerChildren: 0.05 } },
+                }}
+              >
+                {section.items.map((item) => {
+                  const isUnread = !item.readAt;
+                  const title = formatNotificationTitle(
+                    t,
+                    item.titleKey,
+                    item.params,
+                  );
+                  const body = formatNotificationBody(
+                    t,
+                    item.bodyKey,
+                    item.params,
+                  );
+                  const { bg: visualBg, icon: VisualIcon } =
+                    getNotificationVisuals(item.type, item.params);
 
-                    return (
-                      <motion.li
-                        key={item.id}
-                        variants={{
-                          hidden: { opacity: 0, x: -12 },
-                          visible: {
-                            opacity: 1,
-                            x: 0,
-                            transition: {
-                              type: 'spring',
-                              stiffness: 300,
-                              damping: 28,
-                            },
+                  return (
+                    <motion.li
+                      key={item.id}
+                      variants={{
+                        hidden: { opacity: 0, x: -12 },
+                        visible: {
+                          opacity: 1,
+                          x: 0,
+                          transition: {
+                            type: 'spring',
+                            stiffness: 300,
+                            damping: 28,
                           },
-                        }}
-                        className={cn(
-                          'group relative overflow-hidden rounded-xl border transition-all duration-300 list-none',
-                          isUnread
-                            ? 'border-accent/15 bg-surface shadow-[0_4px_12px_-4px_rgba(196,92,62,0.06)] hover:shadow-md hover:border-accent/30'
-                            : 'border-ink/5 bg-surface/60 opacity-85 hover:opacity-100 hover:shadow-sm',
-                        )}
-                      >
-                        <div className="flex gap-4 p-4">
-                          {/* Visual Icon Badge */}
-                          <div
-                            className={cn(
-                              'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border',
-                              visualBg,
-                            )}
-                          >
-                            <VisualIcon className="size-5" aria-hidden />
-                          </div>
+                        },
+                      }}
+                      className={cn(
+                        'group relative overflow-hidden rounded-xl border transition-all duration-300 list-none',
+                        isUnread
+                          ? 'border-accent/15 bg-surface shadow-[0_4px_12px_-4px_rgba(196,92,62,0.06)] hover:shadow-md hover:border-accent/30'
+                          : 'border-ink/5 bg-surface/60 opacity-85 hover:opacity-100 hover:shadow-sm',
+                      )}
+                    >
+                      <div className="flex gap-4 p-4">
+                        {/* Visual Icon Badge */}
+                        <div
+                          className={cn(
+                            'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border',
+                            visualBg,
+                          )}
+                        >
+                          <VisualIcon className="size-5" aria-hidden />
+                        </div>
 
-                          {/* Main notification body block */}
-                          <div className="min-w-0 flex-1">
+                        {/* Main notification body block */}
+                        <div className="min-w-0 flex-1">
+                          <button
+                            type="button"
+                            className="w-full text-start focus:outline-none cursor-pointer"
+                            onClick={() => {
+                              if (isUnread) {
+                                markRead.mutate(item.id, {
+                                  onError: () =>
+                                    toast.error(t('markReadError')),
+                                });
+                              }
+                              router.push(item.href as '/');
+                            }}
+                          >
+                            <div className="flex items-center gap-2">
+                              <p
+                                className={cn(
+                                  'text-sm font-semibold text-ink leading-snug',
+                                  isUnread ? 'font-bold' : 'font-medium',
+                                )}
+                              >
+                                {title}
+                              </p>
+                              {isUnread && (
+                                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent animate-pulse" />
+                              )}
+                            </div>
+                            {body && (
+                              <p className="mt-1 text-sm text-ink/70 leading-relaxed wrap-break-word">
+                                {body}
+                              </p>
+                            )}
+                            <p className="mt-2 text-xs text-ink/45">
+                              <time dateTime={item.createdAt}>
+                                {formatRelativeTime(locale, item.createdAt)}
+                              </time>
+                            </p>
+                          </button>
+                        </div>
+
+                        {/* Hover-reveal Checkmark button to Mark Read */}
+                        {isUnread && (
+                          <div className="flex items-center shrink-0 self-center">
                             <button
                               type="button"
-                              className="w-full text-start focus:outline-none cursor-pointer"
-                              onClick={() => {
-                                if (isUnread) {
-                                  markRead.mutate(item.id, {
-                                    onError: () =>
-                                      toast.error(t('markReadError')),
-                                  });
-                                }
-                                router.push(item.href as '/');
+                              title={t('markRead')}
+                              className={cn(
+                                'flex h-8 w-8 items-center justify-center rounded-full border border-accent/20 bg-accent/5 text-accent transition-all duration-200 cursor-pointer',
+                                'hover:bg-accent hover:text-white focus:opacity-100 focus:ring-2 focus:ring-accent/35',
+                                'md:opacity-0 md:group-hover:opacity-100',
+                              )}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                markRead.mutate(item.id, {
+                                  onError: () =>
+                                    toast.error(t('markReadError')),
+                                });
                               }}
                             >
-                              <div className="flex items-center gap-2">
-                                <p
-                                  className={cn(
-                                    'text-sm font-semibold text-ink leading-snug',
-                                    isUnread ? 'font-bold' : 'font-medium',
-                                  )}
-                                >
-                                  {title}
-                                </p>
-                                {isUnread && (
-                                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent animate-pulse" />
-                                )}
-                              </div>
-                              {body && (
-                                <p className="mt-1 text-sm text-ink/70 leading-relaxed wrap-break-word">
-                                  {body}
-                                </p>
-                              )}
-                              <p className="mt-2 text-xs text-ink/45">
-                                <time dateTime={item.createdAt}>
-                                  {formatRelativeTime(locale, item.createdAt)}
-                                </time>
-                              </p>
+                              <Check
+                                className="size-4"
+                                strokeWidth={2.5}
+                                aria-hidden
+                              />
+                              <span className="sr-only">{t('markRead')}</span>
                             </button>
                           </div>
-
-                          {/* Hover-reveal Checkmark button to Mark Read */}
-                          {isUnread && (
-                            <div className="flex items-center shrink-0 self-center">
-                              <button
-                                type="button"
-                                title={t('markRead')}
-                                className={cn(
-                                  'flex h-8 w-8 items-center justify-center rounded-full border border-accent/20 bg-accent/5 text-accent transition-all duration-200 cursor-pointer',
-                                  'hover:bg-accent hover:text-white focus:opacity-100 focus:ring-2 focus:ring-accent/35',
-                                  'md:opacity-0 md:group-hover:opacity-100',
-                                )}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  markRead.mutate(item.id, {
-                                    onError: () =>
-                                      toast.error(t('markReadError')),
-                                  });
-                                }}
-                              >
-                                <Check
-                                  className="size-4"
-                                  strokeWidth={2.5}
-                                  aria-hidden
-                                />
-                                <span className="sr-only">{t('markRead')}</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </motion.li>
-                    );
-                  })}
-                </motion.ul>
-              </div>
-            ))}
-          </div>
-        </ScrollArea>
+                        )}
+                      </div>
+                    </motion.li>
+                  );
+                })}
+              </motion.ul>
+            </div>
+          ))}
+        </div>
       )}
 
       {/* Pagination Load More Button */}
