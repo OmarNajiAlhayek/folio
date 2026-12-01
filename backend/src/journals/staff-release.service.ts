@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository } from 'typeorm';
-import { JournalMembership } from '../entities/journal-membership.entity';
+import { Notification } from '../entities/notification.entity';
 import { Journal } from '../entities/journal.entity';
 import { JournalSection } from '../entities/journal-section.entity';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
@@ -10,6 +10,9 @@ import { Submission } from '../entities/submission.entity';
 import { User } from '../entities/user.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
+import { NOTIFICATION_TYPE } from '../notifications/notification-types';
+import { NotificationsService } from '../notifications/notifications.service';
+import { generateEntityId } from '@folio/shared';
 import { JournalMembershipService } from './journal-membership.service';
 import { nonConflictedStaffIds, resolveRouteTargets } from './route-targets';
 
@@ -35,7 +38,7 @@ const OPEN_STATUSES = [
 @Injectable()
 export class StaffReleaseService {
   /** Use the appointment transaction for both routing reads and handover writes. */
-  forTransaction(em: EntityManager): StaffReleaseService {
+  private forTransaction(em: EntityManager): StaffReleaseService {
     const journals = em.getRepository(Journal);
     return new StaffReleaseService(
       journals,
@@ -43,10 +46,8 @@ export class StaffReleaseService {
       em.getRepository(SectionEditorLink),
       em.getRepository(SectionEditorAssignment),
       em.getRepository(Submission),
-      new JournalMembershipService(
-        em.getRepository(JournalMembership),
-        journals,
-      ),
+      this.memberships.forTransaction(em),
+      this.notifications,
     );
   }
 
@@ -62,6 +63,7 @@ export class StaffReleaseService {
     @InjectRepository(Submission)
     private readonly submissionsRepo: Repository<Submission>,
     private readonly memberships: JournalMembershipService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -94,7 +96,64 @@ export class StaffReleaseService {
     journalIds: string[],
     reassignedById: string = userId,
   ): Promise<void> {
-    for (const journalId of new Set(journalIds)) {
+    const pending = await this.assignmentsRepo.manager.transaction((em) =>
+      this.releaseUserFromJournalsInTransaction(
+        em,
+        userId,
+        journalIds,
+        reassignedById,
+      ),
+    );
+    this.emitPendingNotifications(pending);
+  }
+
+  emitPendingNotifications(pending: Notification[]): void {
+    if (pending.length) this.notifications.emitCreated(pending);
+  }
+
+  releaseUserFromJournalsInTransaction(
+    em: EntityManager,
+    userId: string,
+    journalIds: string[],
+    reassignedById: string,
+    removedRole?: string,
+  ): Promise<Notification[]> {
+    return this.forTransaction(em).releaseAndReassign(
+      userId,
+      journalIds,
+      reassignedById,
+      removedRole,
+    );
+  }
+
+  private async releaseAndReassign(
+    userId: string,
+    journalIds: string[],
+    reassignedById: string,
+    removedRole?: string,
+  ): Promise<Notification[]> {
+    const pending: Notification[] = [];
+    for (const journalId of [...new Set(journalIds)].sort()) {
+      if (removedRole) {
+        const journal = await this.journalsRepo.findOneByOrFail({
+          id: journalId,
+        });
+        const notice = await this.notifications.createIfAbsent(
+          {
+            userId,
+            type: NOTIFICATION_TYPE.JOURNAL_APPOINTMENT_REMOVED,
+            params: {
+              role: removedRole,
+              journalTitleEn: journal.titleEn,
+              journalTitleAr: journal.titleAr,
+            },
+            href: '/dashboard',
+            idempotencyKey: `journal_appointment_removed:${generateEntityId()}`,
+          },
+          this.assignmentsRepo.manager,
+        );
+        if (notice) pending.push(notice);
+      }
       const stillSectionEditor =
         (
           await this.memberships.filterUserIdsInJournal(
@@ -125,24 +184,39 @@ export class StaffReleaseService {
         ).length > 0;
       if (stillStaff) continue;
 
-      const papers = await this.submissionsRepo.find({
-        where: { journalId, status: In(OPEN_STATUSES) },
-        select: ['id', 'journalId', 'sectionId', 'authorId', 'contributors'],
-      });
-      if (papers.length === 0) continue;
       const mine = await this.assignmentsRepo.find({
         where: {
           sectionEditorId: userId,
-          submissionId: In(papers.map((p) => p.id)),
+          submission: { journalId, status: In(OPEN_STATUSES) },
         },
-        select: ['id', 'submissionId'],
+        select: ['submissionId'],
       });
       if (mine.length === 0) continue;
-      await this.assignmentsRepo.delete({ id: In(mine.map((m) => m.id)) });
+      const papers = await this.submissionsRepo.find({
+        where: {
+          id: In(mine.map((row) => row.submissionId)),
+          journalId,
+          status: In(OPEN_STATUSES),
+        },
+        select: [
+          'id',
+          'journalId',
+          'sectionId',
+          'authorId',
+          'contributors',
+          'slug',
+          'title',
+        ],
+        order: { id: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (papers.length === 0) continue;
+      await this.assignmentsRepo.delete({
+        sectionEditorId: userId,
+        submissionId: In(papers.map((paper) => paper.id)),
+      });
 
-      const touched = new Set(mine.map((m) => m.submissionId));
       for (const paper of papers) {
-        if (!touched.has(paper.id)) continue;
         const left = await this.assignmentsRepo.count({
           where: { submissionId: paper.id },
         });
@@ -153,7 +227,7 @@ export class StaffReleaseService {
             memberships: this.memberships,
             eligibleIds: (ids) =>
               nonConflictedStaffIds(
-                this.submissionsRepo.manager.getRepository(User),
+                this.assignmentsRepo.manager.getRepository(User),
                 paper,
                 ids,
               ),
@@ -161,7 +235,7 @@ export class StaffReleaseService {
           paper,
         );
         if (targets.length === 0) continue;
-        await this.assignmentsRepo.save(
+        const assignments = await this.assignmentsRepo.save(
           targets.map((target) =>
             this.assignmentsRepo.create({
               submissionId: paper.id,
@@ -172,7 +246,22 @@ export class StaffReleaseService {
             }),
           ),
         );
+        if (paper.slug) {
+          pending.push(
+            ...(await this.notifications.createManyIfAbsent(
+              assignments.map((assignment) => ({
+                userId: assignment.sectionEditorId,
+                type: NOTIFICATION_TYPE.SECTION_EDITOR_ASSIGNED,
+                params: { submissionTitle: paper.title },
+                href: `/submissions/${paper.slug}`,
+                idempotencyKey: `section_editor_assigned:${assignment.id}`,
+              })),
+              this.assignmentsRepo.manager,
+            )),
+          );
+        }
       }
     }
+    return pending;
   }
 }

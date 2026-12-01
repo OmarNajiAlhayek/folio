@@ -204,8 +204,32 @@
       "body": "تعذّر إكمال فحص الانتحال للمقالة \"{submissionTitle}\"."
     },
     "sectionEditorAssigned": {
-      "title": "تعيين محرر قسم",
-      "body": "تم تعيينك لإدارة التحكيم العلمي للمقالة \"{submissionTitle}\"."
+      "title": "إسناد مقالة",
+      "body": "أُعيد إسناد المقالة «{submissionTitle}» إليك."
+    },
+    "reviewDiscussionMessage": {
+      "title": "رسالة جديدة في نقاش التحكيم",
+      "body": "وصلت رسالة جديدة في نقاش تحكيم المقالة «{submissionTitle}»."
+    },
+    "sectionRecommendationRecorded": {
+      "title": "توصية تحريرية جديدة",
+      "body": "قدّم محرر القسم توصية بشأن المقالة «{submissionTitle}»."
+    },
+    "reviewFileReleased": {
+      "title": "ملف تحكيم متاح",
+      "body": "أصبح بإمكانك الاطلاع على ملف تحكيم المقالة «{submissionTitle}»."
+    },
+    "roleInvitationWithdrawn": {
+      "title": "سحب دعوة لتولّي دور",
+      "body": "سحب المرسِل دعوتك لتولّي دور {role, select, editor {رئيس التحرير} section_editor {محرر القسم} journal_manager {مدير المجلة} reviewer {المحكّم} copyeditor {المحرر النهائي} other {{role}}}."
+    },
+    "journalAppointmentRemoved": {
+      "title": "انتهاء تعيينك في المجلة",
+      "body": "انتهى تعيينك في دور {role, select, editor {رئيس التحرير} section_editor {محرر القسم} journal_manager {مدير المجلة} other {{role}}} لدى {journalTitleAr}."
+    },
+    "journalManagerAppointed": {
+      "title": "تعيين لإدارة المجلة",
+      "body": "تم تعيينك لإدارة {journalTitleAr}."
     },
     "dateGroup": {
       "today": "اليوم",

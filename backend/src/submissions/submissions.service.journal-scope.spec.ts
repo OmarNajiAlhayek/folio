@@ -7,6 +7,9 @@ import { ReviewWorkflowService } from './review-workflow.service';
 import { CopyeditWorkflowService } from './copyedit-workflow.service';
 import { SubmissionFileService } from './submission-file.service';
 import { ReviewDiscussionService } from './review-discussion.service';
+import { SubmissionFile } from '../entities/submission-file.entity';
+import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
+import { notificationsServiceMock } from '../notifications/notifications.service.mock';
 import {
   getSubmissionTestServices,
   submissionsServiceTestProviders,
@@ -121,6 +124,11 @@ describe('Submission journal scope', () => {
   let transaction: jest.Mock;
   let copyeditFind: jest.Mock;
   let discussionsFind: jest.Mock;
+  let sectionAssignment: {
+    id: string;
+    canRecordDecision: boolean;
+    recommendation: string | null;
+  };
 
   beforeAll(async () => {
     listJournalIdsForUser = jest.fn((userId: string, role: string) => {
@@ -146,6 +154,60 @@ describe('Submission journal scope', () => {
     transaction = jest.fn(() => Promise.reject(new Error('reached-write')));
     copyeditFind = jest.fn().mockResolvedValue([]);
     discussionsFind = jest.fn().mockResolvedValue([]);
+    sectionAssignment = {
+      id: 'sea-1',
+      canRecordDecision: true,
+      recommendation: null,
+    };
+    const sectionAssignmentsRepo = {
+      exists: jest.fn((opts: { where?: { sectionEditorId?: string } }) =>
+        Promise.resolve(opts?.where?.sectionEditorId === sectionEditor.sub),
+      ),
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn((opts: { where?: { sectionEditorId?: string } }) =>
+        Promise.resolve(
+          opts?.where?.sectionEditorId === sectionEditor.sub
+            ? sectionAssignment
+            : null,
+        ),
+      ),
+      save: jest.fn((row: object) => Promise.resolve(row)),
+      delete: jest.fn(),
+    };
+    const filesRepo = {
+      count: filesCount,
+      findOne: filesFindOne,
+      save: jest.fn((row: unknown) => Promise.resolve(row)),
+    };
+    const discussionsRepo = {
+      find: discussionsFind,
+      create: jest.fn((row: object) => ({ id: 'disc-1', ...row })),
+      save: jest.fn((row: object) => Promise.resolve(row)),
+      findOneOrFail: jest.fn().mockResolvedValue({
+        id: 'disc-1',
+        assignmentId: 'asg-1',
+        subject: 'Note',
+        messages: [],
+      }),
+    };
+    const messagesRepo = {
+      create: jest.fn((row: object) => ({ id: 'message-1', ...row })),
+      save: jest.fn((row: object) => Promise.resolve(row)),
+    };
+    const repositories = new Map<unknown, unknown>([
+      [SubmissionFile, filesRepo],
+      [ReviewDiscussion, discussionsRepo],
+      [ReviewDiscussionMessage, messagesRepo],
+      [SectionEditorAssignment, sectionAssignmentsRepo],
+    ]);
+    const workflowManager = {
+      transaction: (
+        work: (em: { getRepository: (entity: unknown) => unknown }) => unknown,
+      ) =>
+        work({
+          getRepository: (entity) => repositories.get(entity),
+        }),
+    };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -159,11 +221,7 @@ describe('Submission journal scope', () => {
             save: submissionsSave,
             manager: { transaction },
           },
-          filesRepo: {
-            count: filesCount,
-            findOne: filesFindOne,
-            save: jest.fn((row: unknown) => Promise.resolve(row)),
-          },
+          filesRepo: { ...filesRepo, manager: workflowManager },
           assignmentsRepo: {
             exists: jest.fn((opts: { where?: { reviewerId?: string } }) =>
               Promise.resolve(opts?.where?.reviewerId === reviewer.sub),
@@ -188,24 +246,19 @@ describe('Submission journal scope', () => {
           },
           usersRepo: { findOne: usersFindOne },
           sectionEditorAssignmentsRepo: {
-            exists: jest.fn((opts: { where?: { sectionEditorId?: string } }) =>
-              Promise.resolve(
-                opts?.where?.sectionEditorId === sectionEditor.sub,
-              ),
-            ),
-            find: jest.fn().mockResolvedValue([]),
-            findOne: jest.fn((opts: { where?: { sectionEditorId?: string } }) =>
-              Promise.resolve(
-                opts?.where?.sectionEditorId === sectionEditor.sub
-                  ? { id: 'sea-1', canRecordDecision: true }
-                  : null,
-              ),
-            ),
-            delete: jest.fn(),
+            ...sectionAssignmentsRepo,
+            manager: workflowManager,
           },
           journalMembershipService: {
             listJournalIdsForUser,
             filterUserIdsInJournal: jest.fn().mockResolvedValue([]),
+            forTransaction: () => ({ listJournalIdsForUser }),
+          },
+          routingService: {
+            assigneeIds: jest.fn().mockResolvedValue([editorMedj.sub]),
+            decisionMakerIds: jest
+              .fn()
+              .mockResolvedValue([editorMedj.sub, manager.sub]),
           },
           journalIssuesService: {
             listPublishableIssues: jest.fn().mockResolvedValue([]),
@@ -218,26 +271,11 @@ describe('Submission journal scope', () => {
         ReviewDiscussionService,
         {
           provide: getRepositoryToken(ReviewDiscussion),
-          useValue: {
-            find: discussionsFind,
-            create: jest.fn((row: object) => ({ id: 'disc-1', ...row })),
-            save: jest.fn((row: object) => Promise.resolve(row)),
-            findOneOrFail: jest.fn(() =>
-              Promise.resolve({
-                id: 'disc-1',
-                assignmentId: 'asg-1',
-                subject: 'Note',
-                messages: [],
-              }),
-            ),
-          },
+          useValue: { ...discussionsRepo, manager: workflowManager },
         },
         {
           provide: getRepositoryToken(ReviewDiscussionMessage),
-          useValue: {
-            create: jest.fn((row: object) => row),
-            save: jest.fn((row: object) => Promise.resolve(row)),
-          },
+          useValue: messagesRepo,
         },
       ],
     }).compile();
@@ -548,10 +586,47 @@ describe('Submission journal scope', () => {
           'I am the assigned reviewer.',
         ),
       ).resolves.toMatchObject({ id: 'disc-1' });
+      expect(
+        notificationsServiceMock.useValue.createManyIfAbsent,
+      ).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            userId: editorMedj.sub,
+            type: 'review_discussion_message',
+          }),
+        ],
+        expect.anything(),
+      );
 
       await expect(
         discussions.listDiscussions('asg-1', editorMedj),
       ).resolves.toEqual([]);
+    });
+
+    it('sends one notification per decision maker when a recommendation changes', async () => {
+      sectionAssignment.canRecordDecision = false;
+      const notices = notificationsServiceMock.useValue.createManyIfAbsent;
+      await lifecycle.recordSectionRecommendation(
+        submission.slug,
+        sectionEditor,
+        ' Accept ',
+      );
+      await lifecycle.recordSectionRecommendation(
+        submission.slug,
+        sectionEditor,
+        'Accept',
+      );
+      expect(notices).toHaveBeenCalledTimes(1);
+      expect(notices).toHaveBeenCalledWith(
+        [editorMedj.sub, manager.sub].map((userId) =>
+          expect.objectContaining({
+            userId,
+            type: 'section_recommendation_recorded',
+            href: '/submissions/paper-one',
+          }),
+        ),
+        expect.anything(),
+      );
     });
   });
 });

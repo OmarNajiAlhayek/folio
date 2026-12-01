@@ -18,6 +18,12 @@ export const NOTIFICATION_TYPE = {
   AI_CORPUS_SIMILARITY_COMPLETED: 'ai_corpus_similarity_completed',
   AI_CORPUS_SIMILARITY_FAILED: 'ai_corpus_similarity_failed',
   SECTION_EDITOR_ASSIGNED: 'section_editor_assigned',
+  REVIEW_DISCUSSION_MESSAGE: 'review_discussion_message',
+  SECTION_RECOMMENDATION_RECORDED: 'section_recommendation_recorded',
+  REVIEW_FILE_RELEASED: 'review_file_released',
+  ROLE_INVITATION_WITHDRAWN: 'role_invitation_withdrawn',
+  JOURNAL_APPOINTMENT_REMOVED: 'journal_appointment_removed',
+  JOURNAL_MANAGER_APPOINTED: 'journal_manager_appointed',
 } as const;
 
 export type NotificationType =
@@ -102,5 +108,29 @@ export const NOTIFICATION_I18N: Record<
   [NOTIFICATION_TYPE.SECTION_EDITOR_ASSIGNED]: {
     titleKey: 'Notifications.sectionEditorAssigned.title',
     bodyKey: 'Notifications.sectionEditorAssigned.body',
+  },
+  [NOTIFICATION_TYPE.REVIEW_DISCUSSION_MESSAGE]: {
+    titleKey: 'Notifications.reviewDiscussionMessage.title',
+    bodyKey: 'Notifications.reviewDiscussionMessage.body',
+  },
+  [NOTIFICATION_TYPE.SECTION_RECOMMENDATION_RECORDED]: {
+    titleKey: 'Notifications.sectionRecommendationRecorded.title',
+    bodyKey: 'Notifications.sectionRecommendationRecorded.body',
+  },
+  [NOTIFICATION_TYPE.REVIEW_FILE_RELEASED]: {
+    titleKey: 'Notifications.reviewFileReleased.title',
+    bodyKey: 'Notifications.reviewFileReleased.body',
+  },
+  [NOTIFICATION_TYPE.ROLE_INVITATION_WITHDRAWN]: {
+    titleKey: 'Notifications.roleInvitationWithdrawn.title',
+    bodyKey: 'Notifications.roleInvitationWithdrawn.body',
+  },
+  [NOTIFICATION_TYPE.JOURNAL_APPOINTMENT_REMOVED]: {
+    titleKey: 'Notifications.journalAppointmentRemoved.title',
+    bodyKey: 'Notifications.journalAppointmentRemoved.body',
+  },
+  [NOTIFICATION_TYPE.JOURNAL_MANAGER_APPOINTED]: {
+    titleKey: 'Notifications.journalManagerAppointed.title',
+    bodyKey: 'Notifications.journalManagerAppointed.body',
   },
 };

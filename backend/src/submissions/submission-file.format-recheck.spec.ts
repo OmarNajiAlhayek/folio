@@ -46,6 +46,7 @@ describe('SubmissionFileService.refreshManuscriptFormatViolations', () => {
       } as never,
       {} as never,
       { findJournal: jest.fn().mockResolvedValue(null) } as never,
+      {} as never,
     );
   });
 

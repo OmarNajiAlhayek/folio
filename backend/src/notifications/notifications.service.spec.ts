@@ -11,7 +11,6 @@ describe('NotificationsService', () => {
     findOne: jest.Mock;
     find: jest.Mock;
     create: jest.Mock;
-    save: jest.Mock;
     count: jest.Mock;
     update: jest.Mock;
     createQueryBuilder: jest.Mock;
@@ -24,7 +23,7 @@ describe('NotificationsService', () => {
     returning: jest.Mock;
     execute: jest.Mock;
   };
-  let hub: { emitNotification: jest.Mock };
+  let hub: NotificationHub;
 
   beforeEach(async () => {
     insertQb = {
@@ -37,15 +36,15 @@ describe('NotificationsService', () => {
         raw: [
           {
             id: 'n-new',
-            userId: 'u1',
+            user_id: 'u1',
             type: NOTIFICATION_TYPE.REVIEWER_INVITED,
-            titleKey: 'Notifications.reviewerInvited.title',
-            bodyKey: 'Notifications.reviewerInvited.body',
+            title_key: 'Notifications.reviewerInvited.title',
+            body_key: 'Notifications.reviewerInvited.body',
             params: {},
             href: '/assignments',
-            idempotencyKey: 'reviewer_invited:a2',
-            readAt: null,
-            createdAt: new Date(),
+            idempotency_key: 'reviewer_invited:a2',
+            read_at: null,
+            created_at: new Date(),
           },
         ],
       }),
@@ -54,12 +53,12 @@ describe('NotificationsService', () => {
       findOne: jest.fn(),
       find: jest.fn().mockResolvedValue([]),
       create: jest.fn((x) => x),
-      save: jest.fn(async (x) => ({ ...x, id: 'n-1', createdAt: new Date() })),
       count: jest.fn().mockResolvedValue(2),
       update: jest.fn().mockResolvedValue({ affected: 1 }),
       createQueryBuilder: jest.fn().mockReturnValue(insertQb),
     };
-    hub = { emitNotification: jest.fn() };
+    hub = new NotificationHub();
+    jest.spyOn(hub, 'emitNotification');
 
     const module = await Test.createTestingModule({
       providers: [
@@ -135,5 +134,40 @@ describe('NotificationsService', () => {
     expect(repo.count).toHaveBeenCalledWith({
       where: { userId: 'u1', readAt: expect.anything() },
     });
+  });
+
+  it('streams a PostgreSQL insert to the recipient with its translation keys', async () => {
+    const recipient = jest.fn();
+    const other = jest.fn();
+    const subscription = hub.streamForUser('u1').subscribe(recipient);
+    subscription.add(hub.streamForUser('u2').subscribe(other));
+    const row = await service.createIfAbsent({
+      userId: 'u1',
+      type: NOTIFICATION_TYPE.REVIEWER_INVITED,
+      href: '/assignments',
+      idempotencyKey: 'reviewer_invited:a2',
+    });
+    expect(row).not.toBeNull();
+    service.emitCreated(row ? [row] : []);
+    expect(recipient).toHaveBeenCalledWith({
+      type: 'notification',
+      data: expect.stringContaining('Notifications.reviewerInvited.title'),
+    });
+    expect(other).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
+
+  it('streams read changes only when the database updates a row', async () => {
+    const recipient = jest.fn();
+    const subscription = hub.streamForUser('u1').subscribe(recipient);
+    repo.update.mockResolvedValueOnce({ affected: 0 });
+    await service.markAllRead('u1');
+    expect(recipient).not.toHaveBeenCalled();
+    await service.markAllRead('u1');
+    expect(recipient).toHaveBeenCalledWith({
+      type: 'read-changed',
+      data: '{}',
+    });
+    subscription.unsubscribe();
   });
 });

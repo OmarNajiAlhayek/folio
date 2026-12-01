@@ -9,6 +9,7 @@ import { SectionEditorAssignment } from '../entities/section-editor-assignment.e
 import { SectionEditorLink } from '../entities/section-editor.entity';
 import { Submission } from '../entities/submission.entity';
 import { RbacModule } from '../rbac/rbac.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { EditorialBoardService } from './editorial-board.service';
 import { JournalAdminController } from './journal-admin.controller';
 import { JournalDirectoryService } from './journal-directory.service';
@@ -27,6 +28,7 @@ import { StaffReleaseService } from './staff-release.service';
 @Module({
   imports: [
     RbacModule,
+    NotificationsModule,
     TypeOrmModule.forFeature([
       Journal,
       JournalIssue,

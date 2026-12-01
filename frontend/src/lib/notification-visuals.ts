@@ -33,6 +33,9 @@ export function getNotificationVisuals(
     case 'roleInvitation':
     case 'role_removed':
     case 'roleRemoved':
+    case 'role_invitation_withdrawn':
+    case 'journal_appointment_removed':
+    case 'journal_manager_appointed':
       return {
         bg: 'bg-teal-500/10 text-teal-600 dark:bg-teal-500/20 dark:text-teal-400 border-teal-500/20',
         icon: ShieldCheck,
@@ -78,6 +81,8 @@ export function getNotificationVisuals(
       };
     case 'review_submitted':
     case 'reviewSubmitted':
+    case 'section_recommendation_recorded':
+    case 'review_file_released':
       return {
         bg: 'bg-indigo-500/10 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-400 border-indigo-500/20',
         icon: FileText,
@@ -99,6 +104,7 @@ export function getNotificationVisuals(
         icon: Pencil,
       };
     case 'copyeditQueries':
+    case 'review_discussion_message':
       return {
         bg: 'bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 border-amber-500/20',
         icon: MessageCircle,

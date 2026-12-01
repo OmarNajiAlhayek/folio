@@ -204,8 +204,32 @@
       "body": "The plagiarism check for \"{submissionTitle}\" could not be completed."
     },
     "sectionEditorAssigned": {
-      "title": "Section editor assignment",
-      "body": "You have been assigned to manage peer review for \"{submissionTitle}\"."
+      "title": "Manuscript assigned",
+      "body": "\"{submissionTitle}\" was reassigned to you."
+    },
+    "reviewDiscussionMessage": {
+      "title": "New review discussion message",
+      "body": "There’s a new message in a review discussion for \"{submissionTitle}\"."
+    },
+    "sectionRecommendationRecorded": {
+      "title": "Editorial recommendation submitted",
+      "body": "A section editor submitted a recommendation for \"{submissionTitle}\"."
+    },
+    "reviewFileReleased": {
+      "title": "Review file available",
+      "body": "A review file for \"{submissionTitle}\" is now available."
+    },
+    "roleInvitationWithdrawn": {
+      "title": "Role invitation withdrawn",
+      "body": "The sender withdrew your invitation to serve as {role, select, editor {editor-in-chief} section_editor {section editor} journal_manager {journal manager} reviewer {reviewer} copyeditor {copyeditor} other {{role}}}."
+    },
+    "journalAppointmentRemoved": {
+      "title": "Journal appointment ended",
+      "body": "Your appointment as {role, select, editor {editor-in-chief} section_editor {section editor} journal_manager {journal manager} other {{role}}} at {journalTitleEn} has ended."
+    },
+    "journalManagerAppointed": {
+      "title": "Journal manager appointment",
+      "body": "You were appointed to manage {journalTitleEn}."
     },
     "dateGroup": {
       "today": "Today",

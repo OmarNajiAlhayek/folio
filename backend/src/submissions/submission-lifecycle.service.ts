@@ -15,6 +15,8 @@ import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { SubmissionFile } from '../entities/submission-file.entity';
 import { Notification } from '../entities/notification.entity';
+import { NOTIFICATION_TYPE } from '../notifications/notification-types';
+import { generateEntityId } from '@folio/shared';
 import type { RequestUser } from '../common/types/request-user';
 import { assertCallerPermission } from '../common/authorization/permission-checks';
 import { PERMISSION_SLUGS } from '../rbac/permission-slugs';
@@ -924,24 +926,42 @@ export class SubmissionLifecycleService {
         code: 'VALIDATION_ERROR',
       });
     }
-    const row = await this.sectionAssignmentsRepo.findOne({
-      where: { submissionId: s.id, sectionEditorId: user.sub },
-    });
-    if (!row) {
-      throw new ForbiddenException({
-        message: 'Only an assigned section editor can recommend',
-        code: 'FORBIDDEN',
-      });
-    }
-    if (await this.access.canRecordDecision(s, user)) {
-      throw new ForbiddenException({
-        message:
-          'Record the decision from the status controls. A recommendation is only for an assignee who cannot record one',
-        code: 'VALIDATION_ERROR',
-      });
-    }
-    row.recommendation = text;
-    await this.sectionAssignmentsRepo.save(row);
+    const pending = await this.sectionAssignmentsRepo.manager.transaction(
+      async (em) => {
+        const assignments = em.getRepository(SectionEditorAssignment);
+        const row = await assignments.findOne({
+          where: { submissionId: s.id, sectionEditorId: user.sub },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!row) {
+          throw new ForbiddenException({
+            message: 'Only an assigned section editor can recommend',
+            code: 'FORBIDDEN',
+          });
+        }
+        if (await this.access.canRecordDecision(s, user, em)) {
+          throw new ForbiddenException({
+            message:
+              'Record the decision from the status controls. A recommendation is only for an assignee who cannot record one',
+            code: 'VALIDATION_ERROR',
+          });
+        }
+        if (row.recommendation === text) return [];
+        row.recommendation = text;
+        await assignments.save(row);
+        const editorIds = await this.routing.decisionMakerIds(s, em);
+        const eventId = generateEntityId();
+        return this.events.notifyAllEditors(em, {
+          editorIds: editorIds.filter((id) => id !== user.sub),
+          type: NOTIFICATION_TYPE.SECTION_RECOMMENDATION_RECORDED,
+          params: { submissionTitle: s.title },
+          href: `/submissions/${slug}`,
+          idempotencyKeyForEditor: (id) =>
+            `section_recommendation_recorded:${eventId}:${id}`,
+        });
+      },
+    );
+    this.events.emitPendingNotifications(pending);
     return { recommendation: text };
   }
 }

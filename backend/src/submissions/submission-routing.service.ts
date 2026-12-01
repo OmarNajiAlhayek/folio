@@ -7,6 +7,7 @@ import { SectionEditorLink } from '../entities/section-editor.entity';
 import { Submission } from '../entities/submission.entity';
 import { User } from '../entities/user.entity';
 import { JournalMembershipService } from '../journals/journal-membership.service';
+import { ROLE_SLUGS } from '../rbac/permission-slugs';
 import {
   nonConflictedStaffIds,
   resolveRouteTargets,
@@ -115,27 +116,63 @@ export class SubmissionRoutingService {
    * Workflow mail goes only here, so someone who lost their role or journal
    * stops receiving it even if an old assignment row remains.
    */
-  async assigneeIds(submissionId: string): Promise<string[]> {
-    const rows = await this.assignmentsRepo.find({
+  async assigneeIds(
+    submissionId: string,
+    em?: EntityManager,
+  ): Promise<string[]> {
+    const assignments =
+      em?.getRepository(SectionEditorAssignment) ?? this.assignmentsRepo;
+    const manager = em ?? assignments.manager;
+    const rows = await assignments.find({
       where: { submissionId },
       select: ['sectionEditorId'],
     });
     if (rows.length === 0) return [];
-    const submission = await this.assignmentsRepo.manager
-      .getRepository(Submission)
-      .findOne({
-        where: { id: submissionId },
-        select: ['id', 'journalId', 'authorId', 'contributors'],
-      });
+    const submission = await manager.getRepository(Submission).findOne({
+      where: { id: submissionId },
+      select: ['id', 'journalId', 'authorId', 'contributors'],
+    });
     if (!submission) return [];
+    const memberships = em
+      ? this.memberships.forTransaction(em)
+      : this.memberships;
     return nonConflictedStaffIds(
-      this.assignmentsRepo.manager.getRepository(User),
+      manager.getRepository(User),
       submission,
-      await this.memberships.filterStaffUserIdsInJournal(
+      await memberships.filterStaffUserIdsInJournal(
         rows.map((row) => row.sectionEditorId),
         submission.journalId,
       ),
     );
+  }
+
+  async decisionMakerIds(
+    submission: Submission,
+    em: EntityManager,
+  ): Promise<string[]> {
+    const assignments = await em.getRepository(SectionEditorAssignment).find({
+      where: { submissionId: submission.id, canRecordDecision: true },
+      select: ['sectionEditorId'],
+    });
+    const memberships = this.memberships.forTransaction(em);
+    const groups = await Promise.all([
+      memberships.listUserIdsForJournal(
+        submission.journalId,
+        ROLE_SLUGS.EDITOR,
+      ),
+      memberships.listUserIdsForJournal(
+        submission.journalId,
+        ROLE_SLUGS.JOURNAL_MANAGER,
+      ),
+      memberships.filterUserIdsInJournal(
+        assignments.map((row) => row.sectionEditorId),
+        submission.journalId,
+        ROLE_SLUGS.SECTION_EDITOR,
+      ),
+    ]);
+    return nonConflictedStaffIds(em.getRepository(User), submission, [
+      ...new Set(groups.flat()),
+    ]);
   }
 
   private targetsFor(submission: Submission, em: EntityManager) {

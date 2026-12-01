@@ -26,6 +26,7 @@ import { Role } from '../entities/role.entity';
 import { UserRole } from '../entities/user-role.entity';
 import { Journal } from '../entities/journal.entity';
 import { JournalMembership } from '../entities/journal-membership.entity';
+import { Notification } from '../entities/notification.entity';
 import { JournalMembershipService } from '../journals/journal-membership.service';
 import { StaffReleaseService } from '../journals/staff-release.service';
 import {
@@ -1466,8 +1467,20 @@ export class UsersService {
             }
           }
         }
-        if (status === RoleInvitationStatus.CANCELLED)
+        if (status === RoleInvitationStatus.CANCELLED) {
           inv.cancellationReason = 'withdrawn';
+          const notice = await this.notifications.createIfAbsent(
+            {
+              userId: inviteeUserId,
+              type: NOTIFICATION_TYPE.ROLE_INVITATION_WITHDRAWN,
+              params: { role: inv.roleSlug },
+              href: '/dashboard',
+              idempotencyKey: `role_invitation_withdrawn:${inv.id}`,
+            },
+            em,
+          );
+          if (notice) created.push(notice);
+        }
         inv.status = status;
         inv.resolvedAt = new Date();
         await invitations.save(inv);
@@ -1549,88 +1562,115 @@ export class UsersService {
     actorUserId: string,
   ): Promise<string[]> {
     assertOtherAdministrativeTarget(userId, actorUserId);
-    return this.usersRepo.manager.transaction('SERIALIZABLE', async (em) => {
-      const grants = em.getRepository(UserRole);
-      const system = await grants.existsBy({
-        userId: actorUserId,
-        role: { slug: ROLE_SLUGS.SYSTEM_MANAGER },
-      });
-      if (!system) throw new ForbiddenException('System manager required');
-      const role = await em
-        .getRepository(Role)
-        .findOneByOrFail({ slug: ROLE_SLUGS.JOURNAL_MANAGER });
-      if (!(await grants.existsBy({ userId, roleId: role.id }))) {
-        throw new ConflictException(
-          'The successor must first accept the journal manager invitation',
-        );
-      }
-      const memberships = em.getRepository(JournalMembership);
-      const roleSlug = ROLE_SLUGS.JOURNAL_MANAGER;
-      const requested = [...new Set(journals)].sort();
-      const selected = requested.length
-        ? await em.getRepository(Journal).find({
-            where: { slug: In(requested) },
-            order: { id: 'ASC' },
-            lock: { mode: 'pessimistic_write' },
-          })
-        : [];
-      if (selected.length !== requested.length)
-        throw new BadRequestException('Unknown journal');
-      const existing = await memberships.findBy({ userId, roleSlug });
-      if (
-        existing.some(
-          (seat) => !selected.some((journal) => journal.id === seat.journalId),
-        )
-      ) {
-        throw new ConflictException(
-          'Appoint a successor on their card to hand over a journal',
-        );
-      }
-      for (const journal of selected) {
-        const current = await memberships.findOneBy({
-          journalId: journal.id,
-          roleSlug,
+    const pending: Notification[] = [];
+    const result = await this.usersRepo.manager.transaction(
+      'SERIALIZABLE',
+      async (em) => {
+        const grants = em.getRepository(UserRole);
+        const system = await grants.existsBy({
+          userId: actorUserId,
+          role: { slug: ROLE_SLUGS.SYSTEM_MANAGER },
         });
-        if (current?.userId === userId) continue;
-        const consent = await em.getRepository(RoleInvitation).existsBy({
-          inviteeUserId: userId,
-          roleSlug,
-          journalId: journal.id,
-          status: RoleInvitationStatus.ACCEPTED,
-        });
-        if (!consent) {
-          throw new ConflictException({
-            message:
-              'The successor must first accept an invitation for this journal',
-            code: 'JOURNAL_APPOINTMENT_CONSENT_REQUIRED',
-          });
+        if (!system) throw new ForbiddenException('System manager required');
+        const role = await em
+          .getRepository(Role)
+          .findOneByOrFail({ slug: ROLE_SLUGS.JOURNAL_MANAGER });
+        if (!(await grants.existsBy({ userId, roleId: role.id }))) {
+          throw new ConflictException(
+            'The successor must first accept the journal manager invitation',
+          );
         }
-        if (current)
-          assertOtherAdministrativeTarget(current.userId, actorUserId);
-        const previous = current?.userId ?? null;
-        await memberships.save(
-          memberships.create({
-            ...current,
-            roleSlug,
-            userId,
+        const memberships = em.getRepository(JournalMembership);
+        const roleSlug = ROLE_SLUGS.JOURNAL_MANAGER;
+        const requested = [...new Set(journals)].sort();
+        const selected = requested.length
+          ? await em.getRepository(Journal).find({
+              where: { slug: In(requested) },
+              order: { id: 'ASC' },
+              lock: { mode: 'pessimistic_write' },
+            })
+          : [];
+        if (selected.length !== requested.length)
+          throw new BadRequestException('Unknown journal');
+        const existing = await memberships.findBy({ userId, roleSlug });
+        if (
+          existing.some(
+            (seat) =>
+              !selected.some((journal) => journal.id === seat.journalId),
+          )
+        ) {
+          throw new ConflictException(
+            'Appoint a successor on their card to hand over a journal',
+          );
+        }
+        for (const journal of selected) {
+          const current = await memberships.findOneBy({
             journalId: journal.id,
-          }),
-        );
-        if (previous) {
-          await this.staffRelease
-            .forTransaction(em)
-            .releaseUserFromJournals(previous, [journal.id], actorUserId);
-          if (!(await memberships.existsBy({ userId: previous, roleSlug }))) {
-            await grants.delete({ userId: previous, roleId: role.id });
+            roleSlug,
+          });
+          if (current?.userId === userId) continue;
+          const consent = await em.getRepository(RoleInvitation).existsBy({
+            inviteeUserId: userId,
+            roleSlug,
+            journalId: journal.id,
+            status: RoleInvitationStatus.ACCEPTED,
+          });
+          if (!consent) {
+            throw new ConflictException({
+              message:
+                'The successor must first accept an invitation for this journal',
+              code: 'JOURNAL_APPOINTMENT_CONSENT_REQUIRED',
+            });
           }
+          if (current)
+            assertOtherAdministrativeTarget(current.userId, actorUserId);
+          const previous = current?.userId ?? null;
+          await memberships.save(
+            memberships.create({
+              ...current,
+              roleSlug,
+              userId,
+              journalId: journal.id,
+            }),
+          );
+          if (previous) {
+            pending.push(
+              ...(await this.staffRelease.releaseUserFromJournalsInTransaction(
+                em,
+                previous,
+                [journal.id],
+                actorUserId,
+                roleSlug,
+              )),
+            );
+            if (!(await memberships.existsBy({ userId: previous, roleSlug }))) {
+              await grants.delete({ userId: previous, roleId: role.id });
+            }
+          }
+          await em.query(
+            'INSERT INTO journal_manager_handovers (journal_id, actor_id, previous_manager_id, new_manager_id) VALUES ($1,$2,$3,$4)',
+            [journal.id, actorUserId, previous, userId],
+          );
+          const notice = await this.notifications.createIfAbsent(
+            {
+              userId,
+              type: NOTIFICATION_TYPE.JOURNAL_MANAGER_APPOINTED,
+              params: {
+                journalTitleEn: journal.titleEn,
+                journalTitleAr: journal.titleAr,
+              },
+              href: '/dashboard',
+              idempotencyKey: `journal_manager_appointed:${generateEntityId()}`,
+            },
+            em,
+          );
+          if (notice) pending.push(notice);
         }
-        await em.query(
-          'INSERT INTO journal_manager_handovers (journal_id, actor_id, previous_manager_id, new_manager_id) VALUES ($1,$2,$3,$4)',
-          [journal.id, actorUserId, previous, userId],
-        );
-      }
-      return requested;
-    });
+        return requested;
+      },
+    );
+    if (pending.length) this.notifications.emitCreated(pending);
+    return result;
   }
 
   async getReviewerJournals(userId: string): Promise<string[]> {
@@ -1700,22 +1740,33 @@ export class UsersService {
         'The user must hold the role before receiving a journal appointment',
       );
     }
-    const editorial = EDITORIAL_SEAT_ROLES.includes(roleSlug);
-    const idsBefore = editorial
-      ? await this.journalMemberships.listJournalIdsForUser(userId, roleSlug)
-      : [];
     const isPlatform = await this.rbacService.userHasPermission(
       actorUserId,
       PERMISSION_SLUGS.USERS_MANAGE_ROLES,
     );
     const onlyRemove =
       roleSlug === ROLE_SLUGS.EDITOR || roleSlug === ROLE_SLUGS.SECTION_EDITOR;
+    const pending: Notification[] = [];
+    const onRemove = onlyRemove
+      ? async (em: EntityManager, journalIds: string[]) => {
+          pending.push(
+            ...(await this.staffRelease.releaseUserFromJournalsInTransaction(
+              em,
+              userId,
+              journalIds,
+              actorUserId,
+              roleSlug,
+            )),
+          );
+        }
+      : undefined;
     const stored = isPlatform
       ? await this.journalMemberships.setJournalSlugsForUser(
           userId,
           roleSlug,
           journals,
           onlyRemove,
+          onRemove,
         )
       : await this.journalMemberships.setJournalSlugsWithinActor(
           actorUserId,
@@ -1723,20 +1774,9 @@ export class UsersService {
           roleSlug,
           journals,
           onlyRemove,
+          onRemove,
         );
-    if (editorial) {
-      const idsAfter = new Set(
-        await this.journalMemberships.listJournalIdsForUser(userId, roleSlug),
-      );
-      const dropped = idsBefore.filter((id) => !idsAfter.has(id));
-      if (dropped.length > 0) {
-        await this.staffRelease.releaseUserFromJournals(
-          userId,
-          dropped,
-          actorUserId,
-        );
-      }
-    }
+    if (pending.length) this.notifications.emitCreated(pending);
     if (isPlatform) return stored;
     const managed = await this.journalMemberships.journalSlugsForUser(
       actorUserId,

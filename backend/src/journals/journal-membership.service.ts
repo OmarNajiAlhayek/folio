@@ -4,7 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, QueryFailedError, Repository } from 'typeorm';
+import { EntityManager, In, QueryFailedError, Repository } from 'typeorm';
 import { Journal } from '../entities/journal.entity';
 import { JournalMembership } from '../entities/journal-membership.entity';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
@@ -40,6 +40,13 @@ export type JournalRoleHolder = {
  */
 @Injectable()
 export class JournalMembershipService {
+  forTransaction(em: EntityManager): JournalMembershipService {
+    return new JournalMembershipService(
+      em.getRepository(JournalMembership),
+      em.getRepository(Journal),
+    );
+  }
+
   constructor(
     @InjectRepository(JournalMembership)
     private readonly membershipsRepo: Repository<JournalMembership>,
@@ -203,6 +210,7 @@ export class JournalMembershipService {
     roleSlug: string,
     slugs: string[],
     onlyRemove = false,
+    onRemove?: (em: EntityManager, journalIds: string[]) => Promise<void>,
   ): Promise<string[]> {
     const journalIdBySlug = await this.journalIdBySlug();
     const wanted = new Map<string, string>();
@@ -220,7 +228,11 @@ export class JournalMembershipService {
         });
         assertNoNewAppointments(wanted.keys(), current);
         const dropped = current.filter((seat) => !wanted.has(seat.journalId));
-        if (dropped.length) await repo.remove(dropped);
+        if (dropped.length) {
+          const journalIds = dropped.map((seat) => seat.journalId);
+          await repo.remove(dropped);
+          await onRemove?.(em, journalIds);
+        }
         return;
       }
       if (ONE_PER_JOURNAL_ROLES.has(roleSlug) && wanted.size > 0) {
@@ -274,6 +286,7 @@ export class JournalMembershipService {
     roleSlug: string,
     slugs: string[],
     onlyRemove = false,
+    onRemove?: (em: EntityManager, journalIds: string[]) => Promise<void>,
   ): Promise<string[]> {
     if (userId === actorUserId || roleSlug === ROLE_SLUGS.JOURNAL_MANAGER) {
       throw new ForbiddenException(
@@ -315,7 +328,11 @@ export class JournalMembershipService {
         const dropped = current.filter(
           (seat) => !wantedIds.has(seat.journalId),
         );
-        if (dropped.length) await repo.remove(dropped);
+        if (dropped.length) {
+          const journalIds = dropped.map((seat) => seat.journalId);
+          await repo.remove(dropped);
+          await onRemove?.(em, journalIds);
+        }
         return;
       }
       if (ONE_PER_JOURNAL_ROLES.has(roleSlug) && wantedIds.size > 0) {

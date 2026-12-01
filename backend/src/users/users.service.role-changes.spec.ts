@@ -380,7 +380,11 @@ describe('UsersService role changes', () => {
     });
 
     it('cancels a pending invitation', async () => {
-      const inv = { id: 'i1', status: RoleInvitationStatus.INVITED };
+      const inv = {
+        id: 'i1',
+        status: RoleInvitationStatus.INVITED,
+        roleSlug: ROLE_SLUGS.REVIEWER,
+      };
       roleInvFindOne.mockResolvedValue(inv);
       await expect(
         service.cancelRoleInvitation(TARGET, 'i1', ACTOR),
@@ -389,6 +393,14 @@ describe('UsersService role changes', () => {
       });
       expect(inv.status).toBe(RoleInvitationStatus.CANCELLED);
       expect(roleInvSave).toHaveBeenCalled();
+      expect(createIfAbsent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: TARGET,
+          type: 'role_invitation_withdrawn',
+        }),
+        expect.anything(),
+      );
+      expect(emitCreated).toHaveBeenCalledTimes(1);
     });
 
     it('will not cancel an invitation that was already answered', async () => {
