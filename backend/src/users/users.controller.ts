@@ -59,8 +59,14 @@ export class UsersController {
 
   @Get('me/role-invitations')
   @AllowAuthenticated()
-  myRoleInvitations(@CurrentUser() user: RequestUser) {
-    return this.usersService.listMyPendingRoleInvitations(user.sub);
+  myRoleInvitations(
+    @CurrentUser() user: RequestUser,
+    @Query('history') history?: string,
+  ) {
+    return this.usersService.listMyRoleInvitations(
+      user.sub,
+      history === 'true',
+    );
   }
 
   @Get('reviewer-candidates')

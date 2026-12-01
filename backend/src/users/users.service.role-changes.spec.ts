@@ -79,6 +79,9 @@ describe('UsersService role changes', () => {
       .mockImplementation((x: unknown) => Promise.resolve(x));
 
     const usersRepo = {
+      manager: {
+        getRepository: () => ({ find: jest.fn().mockResolvedValue([]) }),
+      },
       findOne: jest
         .fn()
         .mockImplementation(({ where }: { where: { id: string } }) =>
@@ -367,7 +370,13 @@ describe('UsersService role changes', () => {
         { where: { roleSlug: { _value: string[] } } },
       ];
       const slugs = where.roleSlug._value;
-      expect(slugs).toContain(ROLE_SLUGS.SECTION_EDITOR);
+      expect(slugs).toEqual(
+        expect.arrayContaining([
+          ROLE_SLUGS.SECTION_EDITOR,
+          ROLE_SLUGS.REVIEWER,
+          ROLE_SLUGS.COPYEDITOR,
+        ]),
+      );
     });
 
     it('cancels a pending invitation', async () => {
@@ -446,6 +455,69 @@ describe('UsersService role changes', () => {
       });
       expect(roleInvSave).not.toHaveBeenCalled();
     });
+
+    it.each([ROLE_SLUGS.REVIEWER, ROLE_SLUGS.COPYEDITOR])(
+      'accepts a %s appointment on the invited journal',
+      async (roleSlug) => {
+        const invitation = {
+          id: 'inv',
+          inviteeUserId: TARGET,
+          invitedByUserId: ACTOR,
+          roleSlug,
+          journalId: 'journal-1',
+          status: RoleInvitationStatus.INVITED,
+          createdAt: new Date(),
+        };
+        const saveMembership = jest.fn();
+        const invitationRepo = (
+          service as unknown as {
+            roleInvRepo: { manager: { transaction: jest.Mock } };
+          }
+        ).roleInvRepo;
+        invitationRepo.manager.transaction = jest.fn(
+          (fn: (em: unknown) => Promise<unknown>) =>
+            fn({
+              getRepository: (entity: unknown) => {
+                if (entity === UserRole)
+                  return {
+                    existsBy: jest.fn().mockResolvedValue(true),
+                    upsert: jest.fn(),
+                  };
+                if (entity === Journal)
+                  return {
+                    findOne: jest.fn().mockResolvedValue({
+                      id: invitation.journalId,
+                      isActive: true,
+                    }),
+                  };
+                if (entity === JournalMembership)
+                  return {
+                    existsBy: jest.fn().mockResolvedValue(false),
+                    create: (value: unknown) => value,
+                    save: saveMembership,
+                  };
+                if (entity === RoleInvitation)
+                  return {
+                    findOne: jest.fn().mockResolvedValue(invitation),
+                    save: roleInvSave,
+                  };
+                return {
+                  findOneByOrFail: jest
+                    .fn()
+                    .mockResolvedValue({ id: roleSlug }),
+                };
+              },
+            }),
+        );
+        await service.acceptRoleInvitation(TARGET, invitation.id);
+        expect(saveMembership).toHaveBeenCalledWith({
+          roleSlug,
+          journalId: 'journal-1',
+          userId: TARGET,
+        });
+        expect(invitation.status).toBe(RoleInvitationStatus.ACCEPTED);
+      },
+    );
 
     it('rejects issuing an editor invitation for a journal whose editor seat is taken', async () => {
       const roleInvRepo = (

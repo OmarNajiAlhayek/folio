@@ -10,6 +10,7 @@ export const NOTIFICATION_TYPE = {
   REVIEW_INVITATION_ACCEPTED: 'review_invitation_accepted',
   REVIEW_INVITATION_DECLINED: 'review_invitation_declined',
   REVIEW_SUBMITTED: 'review_submitted',
+  EDITOR_INVITATION_CANCELLED: 'editor_invitation_cancelled',
   ROLE_INVITATION_CREATED: 'role_invitation_created',
   ROLE_REMOVED: 'role_removed',
   SUBMISSION_PUBLISHED: 'submission_published',
@@ -69,6 +70,10 @@ export const NOTIFICATION_I18N: Record<
   [NOTIFICATION_TYPE.REVIEW_SUBMITTED]: {
     titleKey: 'Notifications.reviewSubmitted.title',
     bodyKey: 'Notifications.reviewSubmitted.body',
+  },
+  [NOTIFICATION_TYPE.EDITOR_INVITATION_CANCELLED]: {
+    titleKey: 'Notifications.editorInvitationCancelled.title',
+    bodyKey: 'Notifications.editorInvitationCancelled.body',
   },
   [NOTIFICATION_TYPE.ROLE_INVITATION_CREATED]: {
     titleKey: 'Notifications.roleInvitation.title',

@@ -40,10 +40,15 @@ export function NotificationStreamSync() {
       return;
     }
 
+    const userId = meQuery.data.id;
     let cancelled = false;
 
     const showToast = (payload: NotificationSsePayload) => {
-      if (payload.href && pathnameRef.current === payload.href) {
+      if (
+        payload.type !== 'editor_invitation_cancelled' &&
+        payload.href &&
+        pathnameRef.current === payload.href
+      ) {
         return;
       }
       const title = formatNotificationTitle(
@@ -80,6 +85,14 @@ export function NotificationStreamSync() {
           });
         },
         onNotification: (payload) => {
+          if (
+            payload.type === 'role_invitation_created' ||
+            payload.type === 'editor_invitation_cancelled'
+          ) {
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.roleInvitations(userId),
+            });
+          }
           queryClient.setQueryData<{ count: number }>(
             queryKeys.notificationsUnread,
             (old) => ({ count: (old?.count ?? 0) + 1 }),

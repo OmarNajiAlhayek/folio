@@ -175,6 +175,10 @@
       "title": "Review submitted",
       "body": "{reviewerDisplayName} submitted a review for {submissionTitle}."
     },
+    "editorInvitationCancelled": {
+      "title": "Editor invitation cancelled",
+      "body": "The editor-in-chief position for {journalTitleEn} has been filled."
+    },
     "roleInvitation": {
       "title": "Editor invitation",
       "body": "{invitedByDisplayName} invited you to join as {roleSlug}."
@@ -1156,9 +1160,20 @@
     "empty": "No papers in your journal yet.",
     "loadFailed": "Failed to load your queue."
   },
+  "InvitationStatus": {
+    "history": "Invitation history",
+    "invited": "Pending",
+    "accepted": "Accepted",
+    "declined": "Declined",
+    "cancelled": "Cancelled",
+    "expired": "Expired",
+    "position_filled": "The editor-in-chief position for this journal has been filled.",
+    "withdrawn": "An administrator withdrew this invitation.",
+    "alreadyResolved": "This invitation has already been answered or withdrawn."
+  },
   "JournalManagerUsers": {
     "title": "User management",
-    "hint": "Reviewer and copyeditor turn on immediately. Editor-in-chief, section editor, and journal manager need an invitation. After an editor-in-chief or section editor accepts, choose the journals they serve — with none saved, their queue stays empty.",
+    "hint": "View each person’s journal appointments. To invite someone, choose a journal and then a role.",
     "forbidden": "You do not have access to this page.",
     "searchLabel": "Search users",
     "searchPlaceholder": "Email or display name",
@@ -1170,7 +1185,17 @@
     "willingToReview": "Willing to review",
     "rolesHeading": "Roles",
     "directRolesHeading": "Direct roles",
-    "inviteHeading": "Privileged roles",
+    "noJournalAssigned": "No journal assigned",
+    "assignedSuffix": " · Assigned",
+    "pendingSuffix": " · Invited",
+    "openInvite": "Invite to a journal",
+    "invitePerson": "Invite {name}",
+    "inviteInstructions": "Choose a journal to see which roles are available for this person.",
+    "replaceManager": "How to replace this manager",
+    "replaceManagerHint": "On the successor’s user card, choose the journal and invite them as journal manager. After they accept, open Manage appointments on their card, add the journal, save, and confirm the handover.",
+    "manageAppointments": "Manage appointments",
+    "removeRoleLabel": "Remove {role}",
+    "inviteHeading": "Journal invitations",
     "toggleReviewer": "Reviewer",
     "toggleCopyeditor": "Copyeditor",
     "inviteEditor": "Invite as editor-in-chief",

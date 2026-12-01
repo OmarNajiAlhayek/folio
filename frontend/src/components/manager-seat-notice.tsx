@@ -4,7 +4,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEditableJournals } from '@/lib/queries/journal-admin';
 import { useMe } from '@/lib/queries/auth';
-import { ROLE_SLUGS } from '@/lib/permissions';
+import { PERMISSION_SLUGS, ROLE_SLUGS } from '@/lib/permissions';
 
 /**
  * A journal manager's permissions reach the whole press, but every journal
@@ -15,9 +15,13 @@ import { ROLE_SLUGS } from '@/lib/permissions';
 export function ManagerSeatNotice() {
   const t = useTranslations('ManagerSeatNotice');
   const { data: me } = useMe();
-  const { data: editable, isSuccess } = useEditableJournals();
+  const canCheckSeat = Boolean(
+    me?.roles.includes(ROLE_SLUGS.JOURNAL_MANAGER) &&
+    me.permissions.includes(PERMISSION_SLUGS.JOURNAL_EDIT_METADATA),
+  );
+  const { data: editable, isSuccess } = useEditableJournals(canCheckSeat);
 
-  if (!me?.roles.includes(ROLE_SLUGS.JOURNAL_MANAGER) || !isSuccess) {
+  if (!canCheckSeat || !isSuccess) {
     return null;
   }
   if (editable.some((journal) => journal.canEditTitles)) return null;

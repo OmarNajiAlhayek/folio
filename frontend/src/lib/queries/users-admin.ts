@@ -3,7 +3,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiJson } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
-import type { AdminUserListResult } from '@/lib/users-admin';
+import type {
+  AdminUserListResult,
+  JournalInvitationRole,
+} from '@/lib/users-admin';
 
 export type JournalRoleHolder = {
   journalSlug: string;
@@ -68,7 +71,7 @@ export async function changeUserRoles(
 
 export async function createRoleInvitation(
   userId: string,
-  roleSlug: 'editor' | 'journal_manager' | 'section_editor',
+  roleSlug: JournalInvitationRole,
   journalSlug: string,
 ): Promise<{ id: string }> {
   return apiJson<{ id: string }>(

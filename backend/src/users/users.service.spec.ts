@@ -38,6 +38,21 @@ describe('UsersService', () => {
     };
 
     const usersRepo = {
+      manager: {
+        getRepository: () => ({
+          find: jest.fn().mockResolvedValue([
+            {
+              userId: 'user-1',
+              roleSlug: ROLE_SLUGS.REVIEWER,
+              journal: {
+                slug: 'econj',
+                titleEn: 'Economics',
+                titleAr: 'الاقتصاد',
+              },
+            },
+          ]),
+        }),
+      },
       createQueryBuilder: jest.fn().mockReturnValue(qb),
     };
 
@@ -120,6 +135,8 @@ describe('UsersService', () => {
     roleInvFind.mockResolvedValue([
       {
         id: 'inv-1',
+        createdAt: new Date(),
+        status: RoleInvitationStatus.INVITED,
         inviteeUserId: 'user-1',
         roleSlug: ROLE_SLUGS.EDITOR,
       },
@@ -138,6 +155,9 @@ describe('UsersService', () => {
       email: 'a@folio.local',
       willingToReview: true,
       roleSlugs: [ROLE_SLUGS.AUTHOR, ROLE_SLUGS.REVIEWER],
+      journalAssignments: [
+        { roleSlug: ROLE_SLUGS.REVIEWER, journal: { slug: 'econj' } },
+      ],
       pendingRoleInvitations: [{ id: 'inv-1', roleSlug: ROLE_SLUGS.EDITOR }],
     });
     // One batched call for the whole page, not one per row.
@@ -148,7 +168,7 @@ describe('UsersService', () => {
         // jest matchers are typed as any for nested where clauses
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         where: expect.objectContaining({
-          status: RoleInvitationStatus.INVITED,
+          roleSlug: expect.anything() as unknown,
         }),
       }),
     );

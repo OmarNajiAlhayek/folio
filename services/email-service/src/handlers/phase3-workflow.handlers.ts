@@ -167,20 +167,8 @@ export class Phase3WorkflowHandlers {
       );
       return { kind: 'nack-no-requeue', reason: 'bad idempotency key' };
     }
-    const baseRoleLabel =
-      event.roleSlug === 'journal_manager'
-        ? event.emailLocale === 'ar'
-          ? ROLE_LABELS_AR.journal_manager
-          : 'journal manager'
-        : event.roleSlug === 'editor'
-          ? event.emailLocale === 'ar'
-            ? ROLE_LABELS_AR.editor
-            : 'editor'
-          : event.roleSlug === 'section_editor'
-            ? event.emailLocale === 'ar'
-              ? ROLE_LABELS_AR.section_editor
-              : 'section editor'
-            : event.roleSlug;
+    const labels = event.emailLocale === 'ar' ? ROLE_LABELS_AR : ROLE_LABELS_EN;
+    const baseRoleLabel = labels[event.roleSlug] ?? event.roleSlug;
     const journalTitle = event.journal
       ? event.emailLocale === 'ar'
         ? event.journal.titleAr

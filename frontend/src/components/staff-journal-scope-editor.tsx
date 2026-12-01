@@ -46,6 +46,7 @@ const SINGLETON_SCOPE: ReadonlySet<StaffJournalScope> = new Set([
 ]);
 
 type Props = {
+  onSaved?: () => void;
   userId: string;
   scope: StaffJournalScope;
 };
@@ -66,7 +67,7 @@ function sameJournalSet(left: string[], right: string[]): boolean {
  * Values are journal slugs — the same identifiers the portal URLs use — so an
  * admin screen and a reader's URL name a journal the same way.
  */
-export function StaffJournalScopeEditor({ userId, scope }: Props) {
+export function StaffJournalScopeEditor({ userId, scope, onSaved }: Props) {
   const t = useTranslations('JournalManagerUsers');
   const locale = useLocale();
   const showApiError = useToastApiError();
@@ -172,6 +173,7 @@ export function StaffJournalScopeEditor({ userId, scope }: Props) {
           queryKey: queryKeys.editableJournals,
         });
       }
+      onSaved?.();
       toast.success(t('journalsSaved'));
     } catch (err) {
       if (err instanceof ApiError && err.code === 'JOURNAL_ROLE_TAKEN') {

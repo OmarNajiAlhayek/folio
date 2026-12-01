@@ -53,6 +53,14 @@ export class RoleInvitation extends BaseEntity {
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 
+  @Column({
+    name: 'cancellation_reason',
+    type: 'varchar',
+    length: 32,
+    nullable: true,
+  })
+  cancellationReason: 'position_filled' | 'withdrawn' | null;
+
   @Column({ name: 'resolved_at', type: 'timestamptz', nullable: true })
   resolvedAt: Date | null;
 }

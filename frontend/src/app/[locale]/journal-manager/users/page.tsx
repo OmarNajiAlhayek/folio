@@ -16,10 +16,18 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiErrorState } from '@/components/api-error-state';
+import { InvitationHistory } from '@/components/invitation-history';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { CollapsibleSection } from '@/components/ui/collapsible-section';
 import { StaffJournalScopeEditor } from '@/components/staff-journal-scope-editor';
@@ -51,8 +59,8 @@ import {
   safeParseResult,
   updateUserRolesSchema,
 } from '@/lib/validation';
-import type { AdminUserRow } from '@/lib/users-admin';
-import { hasRole } from '@/lib/users-admin';
+import type { AdminUserRow, JournalInvitationRole } from '@/lib/users-admin';
+import { hasRole, journalInvitationRoles } from '@/lib/users-admin';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
@@ -209,6 +217,7 @@ function JournalManagerPageSkeleton() {
 export default function JournalManagerUsersPage() {
   const t = useTranslations('JournalManagerUsers');
   const locale = useLocale();
+  const tStatus = useTranslations('InvitationStatus');
   const me = useMe();
   const { resolve: resolveApiError } = useApiErrorMessages();
   const showApiError = useToastApiError();
@@ -226,14 +235,12 @@ export default function JournalManagerUsersPage() {
     row: AdminUserRow;
     roleSlug: string;
   } | null>(null);
-  const [inviteJournalByUser, setInviteJournalByUser] = useState<
-    Record<string, string>
-  >({});
-  const [confirmInvite, setConfirmInvite] = useState<{
+  const [invite, setInvite] = useState<{
     row: AdminUserRow;
-    roleSlug: 'editor' | 'journal_manager' | 'section_editor';
     journalSlug: string;
+    roleSlug: JournalInvitationRole | null;
   } | null>(null);
+  const inviteTrigger = useRef<HTMLButtonElement | null>(null);
   // Only the newest request may write results; older ones are aborted.
   const loadAbort = useRef<AbortController | null>(null);
 
@@ -388,16 +395,8 @@ export default function JournalManagerUsersPage() {
     setAdvancedOpen(false);
   }
 
-  /**
-   * Grants or revokes one role. Only that role is sent; the server applies it
-   * to what the user holds now, so a stale card cannot undo another change.
-   */
-  async function applyRoleChange(
-    row: AdminUserRow,
-    roleSlug: string,
-    on: boolean,
-  ) {
-    const change = on ? { add: [roleSlug] } : { remove: [roleSlug] };
+  async function removeRole(row: AdminUserRow, roleSlug: string) {
+    const change = { remove: [roleSlug] };
     const parsed = safeParseResult(updateUserRolesSchema, change);
     if (!parsed.ok) return;
 
@@ -414,21 +413,9 @@ export default function JournalManagerUsersPage() {
     }
   }
 
-  function requestInvite(
-    row: AdminUserRow,
-    roleSlug: 'editor' | 'journal_manager' | 'section_editor',
-  ) {
-    const journalSlug = (inviteJournalByUser[row.id] ?? '').trim();
-    if (!journalSlug) {
-      toast.error(t('inviteNeedsJournal'));
-      return;
-    }
-    setConfirmInvite({ row, roleSlug, journalSlug });
-  }
-
   async function sendInvite(
     row: AdminUserRow,
-    roleSlug: 'editor' | 'journal_manager' | 'section_editor',
+    roleSlug: JournalInvitationRole,
     journalSlug: string,
   ) {
     const parsed = safeParseResult(createRoleInvitationSchema, {
@@ -466,6 +453,7 @@ export default function JournalManagerUsersPage() {
           };
         }),
       );
+      setInvite(null);
       toast.success(t('inviteSent'));
     } catch (err) {
       reportError(err);
@@ -478,18 +466,7 @@ export default function JournalManagerUsersPage() {
     setRowBusy(row.id);
     try {
       await cancelRoleInvitation(row.id, invitationId);
-      setItems((prev) =>
-        prev.map((u) =>
-          u.id === row.id
-            ? {
-                ...u,
-                pendingRoleInvitations: u.pendingRoleInvitations.filter(
-                  (p) => p.id !== invitationId,
-                ),
-              }
-            : u,
-        ),
-      );
+      await load();
       toast.success(t('inviteCancelled'));
     } catch (err) {
       reportError(err);
@@ -829,28 +806,12 @@ export default function JournalManagerUsersPage() {
           {/* User cards */}
           <ul className="mt-3 space-y-4">
             {items.map((row) => {
+              const invitationHistory = row.invitationHistory ?? [];
               const isSelf = row.id === me.data?.id;
               const busy = rowBusy === row.id;
               const editorHas = hasRole(row, ROLE_SLUGS.EDITOR);
               const jmHas = hasRole(row, ROLE_SLUGS.JOURNAL_MANAGER);
               const seHas = hasRole(row, ROLE_SLUGS.SECTION_EDITOR);
-              const selectedInviteJournal = inviteJournalByUser[row.id] ?? '';
-              const editorSeatHolder = selectedInviteJournal
-                ? editorHolders?.find(
-                    (h) =>
-                      h.journalSlug === selectedInviteJournal &&
-                      h.userId !== row.id,
-                  )
-                : undefined;
-              const hasPendingForSelected = (
-                slug: 'editor' | 'journal_manager' | 'section_editor',
-              ) =>
-                Boolean(selectedInviteJournal) &&
-                row.pendingRoleInvitations.some(
-                  (p) =>
-                    p.roleSlug === slug &&
-                    p.journal?.slug === selectedInviteJournal,
-                );
               const initials = getInitials(row.displayName);
               const avatarColor = avatarColorClass(row.displayName);
 
@@ -900,11 +861,65 @@ export default function JournalManagerUsersPage() {
                           </span>
                         ) : null}
                         {row.roleSlugs.map((slug) => {
-                          const key = roleLabelKey(slug);
+                          const journals = row.journalAssignments.filter(
+                            (a) => a.roleSlug === slug,
+                          );
+                          const scoped = journalInvitationRoles.some(
+                            (role) => role === slug,
+                          );
                           return (
-                            <span key={slug} className={rolePillClass(slug)}>
-                              {key ? t(key) : slug}
-                            </span>
+                            <div
+                              key={slug}
+                              className="flex flex-wrap items-center gap-2 rounded-lg border border-ink/10 px-2 py-1"
+                            >
+                              <span className={rolePillClass(slug)}>
+                                {roleName(slug)}
+                              </span>
+                              {scoped && (
+                                <span className="text-xs text-ink/70">
+                                  {journals.length
+                                    ? journals
+                                        .map(({ journal }) =>
+                                          locale === 'ar'
+                                            ? journal.titleAr
+                                            : journal.titleEn,
+                                        )
+                                        .join(locale === 'ar' ? '، ' : ', ')
+                                    : t('noJournalAssigned')}
+                                </span>
+                              )}
+                              {platform &&
+                                !isSelf &&
+                                scoped &&
+                                slug !== ROLE_SLUGS.JOURNAL_MANAGER && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    aria-label={t('removeRoleLabel', {
+                                      role: roleName(slug),
+                                    })}
+                                    className="rounded px-1.5 py-1 text-xs font-medium text-rose-700 hover:underline disabled:opacity-50 dark:text-rose-400"
+                                    onClick={() =>
+                                      setConfirmRemoval({ row, roleSlug: slug })
+                                    }
+                                  >
+                                    {t('revokeRole')}
+                                  </button>
+                                )}
+                              {platform &&
+                                !isSelf &&
+                                slug === ROLE_SLUGS.JOURNAL_MANAGER &&
+                                journals.length > 0 && (
+                                  <details className="text-xs">
+                                    <summary className="cursor-pointer rounded px-1.5 py-1 font-medium text-accent">
+                                      {t('replaceManager')}
+                                    </summary>
+                                    <p className="max-w-md px-1.5 py-2 leading-relaxed text-ink/70">
+                                      {t('replaceManagerHint')}
+                                    </p>
+                                  </details>
+                                )}
+                            </div>
                           );
                         })}
                       </div>
@@ -912,354 +927,210 @@ export default function JournalManagerUsersPage() {
                   </div>
 
                   {/* Role management */}
-                  {platform && (
-                    <div className="grid gap-5 border-t border-ink/8 px-5 pb-5 pt-4 sm:grid-cols-2">
-                      {/* Direct roles (toggle immediately) */}
-                      <div>
-                        <p className="mb-2.5 text-[10px] font-bold uppercase tracking-wider text-ink/40">
-                          {t('directRolesHeading')}
-                        </p>
-                        <div className="space-y-2">
-                          {(
-                            [
-                              [ROLE_SLUGS.REVIEWER, 'toggleReviewer'],
-                              [ROLE_SLUGS.COPYEDITOR, 'toggleCopyeditor'],
-                            ] as const
-                          ).map(([slug, labelKey]) => (
-                            <Checkbox
-                              key={slug}
-                              label={t(labelKey)}
-                              checked={hasRole(row, slug)}
-                              onCheckedChange={(checked) => {
-                                if (checked) {
-                                  void applyRoleChange(row, slug, true);
-                                } else {
-                                  setConfirmRemoval({ row, roleSlug: slug });
-                                }
-                              }}
-                              disabled={busy || isSelf}
-                            />
-                          ))}
-                          <p className="text-xs leading-relaxed text-ink/55">
-                            {isSelf ? t('selfRolesHint') : t('signOutHint')}
+                  {platform &&
+                    (!isSelf ||
+                      row.pendingRoleInvitations.length > 0 ||
+                      invitationHistory.length > 0) && (
+                      <div className="border-t border-ink/8 px-5 pb-5 pt-4">
+                        <div>
+                          <p className="mb-2.5 text-sm font-semibold text-ink">
+                            {t('inviteHeading')}
                           </p>
-                        </div>
-                      </div>
-
-                      {/* Privileged roles (journal-targeted invitation required) */}
-                      <div>
-                        <p className="mb-2.5 text-[10px] font-bold uppercase tracking-wider text-ink/40">
-                          {t('inviteHeading')}
-                        </p>
-                        <div className="space-y-2">
-                          {editorHas && (
-                            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-3 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                              <CheckCircle2
-                                className="size-3.5 shrink-0"
-                                aria-hidden
-                              />
-                              <span className="flex-1">
-                                {t('hasEditorRole')}
-                              </span>
-                              {!isSelf && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    setConfirmRemoval({
-                                      row,
-                                      roleSlug: 'editor',
-                                    })
-                                  }
-                                  className="rounded-md px-1.5 py-0.5 text-rose-700 underline-offset-2 hover:underline disabled:opacity-50 dark:text-rose-400"
+                          <div className="space-y-2">
+                            {row.pendingRoleInvitations.map((inv) => {
+                              const invJournalTitle = inv.journal
+                                ? locale === 'ar'
+                                  ? inv.journal.titleAr
+                                  : inv.journal.titleEn
+                                : null;
+                              return (
+                                <div
+                                  key={inv.id}
+                                  className="flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/8 px-3 py-2.5 text-xs font-semibold text-amber-700 dark:text-amber-400"
                                 >
-                                  {t('revokeRole')}
-                                </button>
-                              )}
-                            </div>
-                          )}
-                          {jmHas && (
-                            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-3 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                              <CheckCircle2
-                                className="size-3.5 shrink-0"
-                                aria-hidden
-                              />
-                              <span className="flex-1">
-                                {t('hasJournalManagerRole')}
-                              </span>
-                            </div>
-                          )}
-                          {seHas && (
-                            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-3 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                              <CheckCircle2
-                                className="size-3.5 shrink-0"
-                                aria-hidden
-                              />
-                              <span className="flex-1">
-                                {t('hasSectionEditorRole')}
-                              </span>
-                              {!isSelf && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    setConfirmRemoval({
-                                      row,
-                                      roleSlug: 'section_editor',
-                                    })
-                                  }
-                                  className="rounded-md px-1.5 py-0.5 text-rose-700 underline-offset-2 hover:underline disabled:opacity-50 dark:text-rose-400"
-                                >
-                                  {t('revokeRole')}
-                                </button>
-                              )}
-                            </div>
-                          )}
+                                  <Clock
+                                    className="size-3.5 shrink-0"
+                                    aria-hidden
+                                  />
+                                  <span>{tStatus('invited')}</span>
+                                  <span className="flex-1">
+                                    {invJournalTitle
+                                      ? t('pendingInviteForJournal', {
+                                          role: roleName(inv.roleSlug),
+                                          journal: invJournalTitle,
+                                        })
+                                      : roleName(inv.roleSlug)}
+                                  </span>
+                                  {!isSelf && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void cancelInvite(row, inv.id)
+                                      }
+                                      className="rounded-md px-1.5 py-0.5 underline-offset-2 hover:underline disabled:opacity-50"
+                                    >
+                                      {t('cancelInvite')}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
 
-                          {row.pendingRoleInvitations.map((inv) => {
-                            const invJournalTitle = inv.journal
-                              ? locale === 'ar'
-                                ? inv.journal.titleAr
-                                : inv.journal.titleEn
-                              : null;
-                            return (
-                              <div
-                                key={inv.id}
-                                className="flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/8 px-3 py-2.5 text-xs font-semibold text-amber-700 dark:text-amber-400"
+                            <InvitationHistory
+                              records={invitationHistory}
+                              roleName={roleName}
+                            />
+                            {!isSelf && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busy}
+                                onClick={(event) => {
+                                  inviteTrigger.current = event.currentTarget;
+                                  setInvite({
+                                    row,
+                                    journalSlug: '',
+                                    roleSlug: null,
+                                  });
+                                }}
                               >
-                                <Clock
-                                  className="size-3.5 shrink-0"
-                                  aria-hidden
-                                />
-                                <span className="flex-1">
-                                  {invJournalTitle
-                                    ? t('pendingInviteForJournal', {
-                                        role: roleName(inv.roleSlug),
-                                        journal: invJournalTitle,
-                                      })
-                                    : roleName(inv.roleSlug)}
-                                </span>
-                                {!isSelf && (
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() =>
-                                      void cancelInvite(row, inv.id)
-                                    }
-                                    className="rounded-md px-1.5 py-0.5 underline-offset-2 hover:underline disabled:opacity-50"
-                                  >
-                                    {t('cancelInvite')}
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
-
-                          {!isSelf && (
-                            <div className="space-y-2 rounded-xl border border-ink/10 bg-ink/[0.02] p-3">
-                              <p className="text-[11px] font-semibold text-ink/70">
-                                {t('inviteTargetJournal')}
-                              </p>
-                              <SimpleSelect
-                                value={selectedInviteJournal}
-                                onValueChange={(value) =>
-                                  setInviteJournalByUser((prev) => ({
-                                    ...prev,
-                                    [row.id]: value,
-                                  }))
-                                }
-                                options={journalSelectOptions}
-                              />
-                              <div className="space-y-1.5 pt-1">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={
-                                    busy ||
-                                    !selectedInviteJournal ||
-                                    Boolean(editorSeatHolder) ||
-                                    hasPendingForSelected('editor')
-                                  }
-                                  onClick={() => requestInvite(row, 'editor')}
-                                  className="w-full justify-start gap-2 border-amber-500/35 bg-amber-500/6 text-amber-700 hover:bg-amber-500/14 hover:border-amber-500/50 dark:text-amber-400 dark:border-amber-500/25"
-                                >
-                                  <UserPlus
-                                    className="size-3.5 shrink-0"
-                                    aria-hidden
-                                  />
-                                  {t('inviteEditor')}
-                                </Button>
-                                {editorSeatHolder ? (
-                                  <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                                    {t('heldBy', {
-                                      name: editorSeatHolder.displayName,
-                                    })}
-                                  </p>
-                                ) : null}
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={
-                                    busy ||
-                                    !selectedInviteJournal ||
-                                    hasPendingForSelected('journal_manager')
-                                  }
-                                  onClick={() =>
-                                    requestInvite(row, 'journal_manager')
-                                  }
-                                  className="w-full justify-start gap-2 border-rose-500/35 bg-rose-500/6 text-rose-700 hover:bg-rose-500/14 hover:border-rose-500/50 dark:text-rose-400 dark:border-rose-500/25"
-                                >
-                                  <UserPlus
-                                    className="size-3.5 shrink-0"
-                                    aria-hidden
-                                  />
-                                  {t('inviteJournalManager')}
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={
-                                    busy ||
-                                    !selectedInviteJournal ||
-                                    hasPendingForSelected('section_editor')
-                                  }
-                                  onClick={() =>
-                                    requestInvite(row, 'section_editor')
-                                  }
-                                  className="w-full justify-start gap-2 border-teal-500/35 bg-teal-500/6 text-teal-700 hover:bg-teal-500/14 hover:border-teal-500/50 dark:text-teal-400 dark:border-teal-500/25"
-                                >
-                                  <UserPlus
-                                    className="size-3.5 shrink-0"
-                                    aria-hidden
-                                  />
-                                  {t('inviteSectionEditor')}
-                                </Button>
-                              </div>
-                            </div>
-                          )}
+                                <UserPlus className="size-4" aria-hidden />
+                                {t('openInvite')}
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Editor-in-chief journal scope */}
-                  {editorHas && !isSelf && (
-                    <div className="border-t border-ink/8 px-5 pb-5 pt-4">
-                      <p className="text-sm font-semibold text-ink">
-                        {t('editorJournals')}
-                      </p>
-                      <p className="mb-2.5 mt-1 text-xs leading-relaxed text-ink/60">
-                        {t('editorJournalsHint')}
-                      </p>
-                      <StaffJournalScopeEditor userId={row.id} scope="editor" />
-                    </div>
-                  )}
+                  {(editorHas ||
+                    seHas ||
+                    jmHas ||
+                    hasRole(row, ROLE_SLUGS.REVIEWER)) &&
+                    !isSelf && (
+                      <details className="border-t border-ink/8">
+                        <summary className="cursor-pointer px-5 py-3 text-sm font-medium text-ink/75">
+                          {t('manageAppointments')}
+                        </summary>
+                        {/* Editor-in-chief journal scope */}
+                        {editorHas && !isSelf && (
+                          <div className="border-t border-ink/8 px-5 pb-5 pt-4">
+                            <p className="text-sm font-semibold text-ink">
+                              {t('editorJournals')}
+                            </p>
+                            <p className="mb-2.5 mt-1 text-xs leading-relaxed text-ink/60">
+                              {t('editorJournalsHint')}
+                            </p>
+                            <StaffJournalScopeEditor
+                              onSaved={load}
+                              userId={row.id}
+                              scope="editor"
+                            />
+                          </div>
+                        )}
 
-                  {/* Section editor journal scope */}
-                  {seHas && !isSelf && (
-                    <div className="border-t border-ink/8 px-5 pb-5 pt-4">
-                      <p className="text-sm font-semibold text-ink">
-                        {t('sectionEditorJournals')}
-                      </p>
-                      <p className="mb-2.5 mt-1 text-xs leading-relaxed text-ink/60">
-                        {t('sectionEditorJournalsHint')}
-                      </p>
-                      <StaffJournalScopeEditor
-                        userId={row.id}
-                        scope="section-editor"
-                      />
-                    </div>
-                  )}
+                        {/* Section editor journal scope */}
+                        {seHas && !isSelf && (
+                          <div className="border-t border-ink/8 px-5 pb-5 pt-4">
+                            <p className="text-sm font-semibold text-ink">
+                              {t('sectionEditorJournals')}
+                            </p>
+                            <p className="mb-2.5 mt-1 text-xs leading-relaxed text-ink/60">
+                              {t('sectionEditorJournalsHint')}
+                            </p>
+                            <StaffJournalScopeEditor
+                              onSaved={load}
+                              userId={row.id}
+                              scope="section-editor"
+                            />
+                          </div>
+                        )}
 
-                  {jmHas && row.id === me.data?.id ? (
-                    <div className="border-t border-ink/8 px-5 pb-5 pt-4">
-                      <p className="text-sm font-semibold text-ink">
-                        {t('journalManagerJournals')}
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed text-ink/60">
-                        {t('journalManagerSelfHint')}
-                      </p>
-                    </div>
-                  ) : null}
+                        {platform && jmHas && row.id !== me.data?.id ? (
+                          <div className="border-t border-ink/8 px-5 pb-5 pt-4">
+                            <p className="text-sm font-semibold text-ink">
+                              {t('journalManagerJournals')}
+                            </p>
+                            <p className="mb-2.5 mt-1 text-xs leading-relaxed text-ink/60">
+                              {t('journalManagerJournalsHint')}
+                            </p>
+                            <StaffJournalScopeEditor
+                              onSaved={load}
+                              userId={row.id}
+                              scope="journal-manager"
+                            />
+                          </div>
+                        ) : null}
 
-                  {platform && jmHas && row.id !== me.data?.id ? (
-                    <div className="border-t border-ink/8 px-5 pb-5 pt-4">
-                      <p className="text-sm font-semibold text-ink">
-                        {t('journalManagerJournals')}
-                      </p>
-                      <p className="mb-2.5 mt-1 text-xs leading-relaxed text-ink/60">
-                        {t('journalManagerJournalsHint')}
-                      </p>
-                      <StaffJournalScopeEditor
-                        userId={row.id}
-                        scope="journal-manager"
-                      />
-                    </div>
-                  ) : null}
-
-                  {hasRole(row, ROLE_SLUGS.REVIEWER) && !isSelf && (
-                    <div className="border-t border-ink/8 px-5 pb-5 pt-4">
-                      <p className="text-sm font-semibold text-ink">
-                        {t('reviewerJournals')}
-                      </p>
-                      <p className="mb-2.5 mt-1 text-xs leading-relaxed text-ink/60">
-                        {t('reviewerJournalsHint')}
-                      </p>
-                      <StaffJournalScopeEditor
-                        userId={row.id}
-                        scope="reviewer"
-                      />
-                    </div>
-                  )}
+                        {hasRole(row, ROLE_SLUGS.REVIEWER) && !isSelf && (
+                          <div className="border-t border-ink/8 px-5 pb-5 pt-4">
+                            <p className="text-sm font-semibold text-ink">
+                              {t('reviewerJournals')}
+                            </p>
+                            <p className="mb-2.5 mt-1 text-xs leading-relaxed text-ink/60">
+                              {t('reviewerJournalsHint')}
+                            </p>
+                            <StaffJournalScopeEditor
+                              onSaved={load}
+                              userId={row.id}
+                              scope="reviewer"
+                            />
+                          </div>
+                        )}
+                      </details>
+                    )}
                 </li>
               );
             })}
           </ul>
 
           {/* Pagination */}
-          <div className="mt-6 flex items-center justify-between gap-4">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!canPrev || loading}
-              onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
-            >
-              {t('prevPage')}
-            </Button>
+          {totalPages > 1 || canPrev ? (
+            <div className="mt-6 flex items-center justify-between gap-4">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!canPrev || loading}
+                onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
+              >
+                {t('prevPage')}
+              </Button>
 
-            {totalPages > 1 && totalPages <= 7 ? (
-              <div className="flex items-center gap-1">
-                {Array.from({ length: totalPages }, (_, i) => {
-                  const page = i + 1;
-                  return (
-                    <button
-                      key={page}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => setOffset((page - 1) * PAGE_SIZE)}
-                      className={cn(
-                        'flex size-7 items-center justify-center rounded-lg text-xs font-medium transition',
-                        page === currentPage
-                          ? 'bg-accent text-white'
-                          : 'text-ink/60 hover:bg-ink/6 hover:text-ink disabled:opacity-40',
-                      )}
-                    >
-                      {page}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
+              {totalPages > 1 && totalPages <= 7 ? (
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: totalPages }, (_, i) => {
+                    const page = i + 1;
+                    return (
+                      <button
+                        key={page}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => setOffset((page - 1) * PAGE_SIZE)}
+                        className={cn(
+                          'flex size-7 items-center justify-center rounded-lg text-xs font-medium transition',
+                          page === currentPage
+                            ? 'bg-accent text-white'
+                            : 'text-ink/60 hover:bg-ink/6 hover:text-ink disabled:opacity-40',
+                        )}
+                      >
+                        {page}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
 
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!canNext || loading}
-              onClick={() => setOffset((o) => o + PAGE_SIZE)}
-            >
-              {t('nextPage')}
-            </Button>
-          </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!canNext || loading}
+                onClick={() => setOffset((o) => o + PAGE_SIZE)}
+              >
+                {t('nextPage')}
+              </Button>
+            </div>
+          ) : null}
         </>
       )}
 
@@ -1277,44 +1148,139 @@ export default function JournalManagerUsersPage() {
         confirmLabel={t('confirmRevokeAction')}
         onConfirm={() => {
           if (confirmRemoval) {
-            void applyRoleChange(
-              confirmRemoval.row,
-              confirmRemoval.roleSlug,
-              false,
-            );
+            void removeRole(confirmRemoval.row, confirmRemoval.roleSlug);
           }
         }}
       />
 
-      <ConfirmDialog
-        open={confirmInvite !== null}
+      <Dialog
+        open={invite !== null}
         onOpenChange={(open) => {
-          if (!open) setConfirmInvite(null);
+          if (!open && rowBusy !== invite?.row.id) setInvite(null);
         }}
-        title={t('confirmInviteTitle')}
-        description={t('confirmInviteBody', {
-          name: confirmInvite?.row.displayName ?? '',
-          role: confirmInvite ? roleName(confirmInvite.roleSlug) : '',
-          journal: (() => {
-            if (!confirmInvite) return '';
-            const j = journalBySlug.get(confirmInvite.journalSlug);
-            if (!j) return confirmInvite.journalSlug;
-            return locale === 'ar' ? j.titleAr : j.titleEn;
-          })(),
-        })}
-        cancelLabel={t('cancel')}
-        confirmLabel={t('confirmInviteAction')}
-        onConfirm={() => {
-          if (confirmInvite) {
-            void sendInvite(
-              confirmInvite.row,
-              confirmInvite.roleSlug,
-              confirmInvite.journalSlug,
-            );
-            setConfirmInvite(null);
-          }
-        }}
-      />
+      >
+        <DialogContent
+          className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            inviteTrigger.current?.focus();
+          }}
+        >
+          {invite && (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  {t('invitePerson', { name: invite.row.displayName })}
+                </DialogTitle>
+                <DialogDescription>{t('inviteInstructions')}</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <p id="invite-journal-label" className="text-sm font-medium">
+                    {t('inviteTargetJournal')}
+                  </p>
+                  <SimpleSelect
+                    aria-labelledby="invite-journal-label"
+                    value={invite.journalSlug}
+                    disabled={rowBusy === invite.row.id}
+                    options={journalSelectOptions}
+                    onValueChange={(journalSlug) =>
+                      setInvite({ ...invite, journalSlug, roleSlug: null })
+                    }
+                  />
+                </div>
+                <fieldset
+                  disabled={!invite.journalSlug || rowBusy === invite.row.id}
+                  className="space-y-1.5"
+                >
+                  <legend className="mb-1 text-sm font-medium">
+                    {t('filterRole')}
+                  </legend>
+                  {journalInvitationRoles.map((role) => {
+                    const assigned = invite.row.journalAssignments.some(
+                      (a) =>
+                        a.roleSlug === role &&
+                        a.journal.slug === invite.journalSlug,
+                    );
+                    const pending = invite.row.pendingRoleInvitations.some(
+                      (p) =>
+                        p.roleSlug === role &&
+                        p.journal?.slug === invite.journalSlug,
+                    );
+                    const holder =
+                      role === 'editor' &&
+                      editorHolders?.find(
+                        (h) =>
+                          h.journalSlug === invite.journalSlug &&
+                          h.userId !== invite.row.id,
+                      );
+                    return (
+                      <label
+                        key={role}
+                        className="flex cursor-pointer items-center gap-3 rounded-lg border border-ink/15 px-3 py-2 text-sm has-checked:border-accent has-checked:bg-accent/5 has-disabled:cursor-default has-disabled:opacity-55"
+                      >
+                        <input
+                          type="radio"
+                          name="invite-role"
+                          value={role}
+                          checked={invite.roleSlug === role}
+                          disabled={assigned || pending || Boolean(holder)}
+                          className="accent-accent"
+                          onChange={() =>
+                            setInvite({ ...invite, roleSlug: role })
+                          }
+                        />
+                        <span>
+                          {roleName(role)}
+                          {assigned && t('assignedSuffix')}
+                          {pending && t('pendingSuffix')}
+                        </span>
+                        {holder && (
+                          <span className="ms-auto text-xs">
+                            {t('heldBy', { name: holder.displayName })}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              </div>
+              <DialogFooter>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={rowBusy === invite.row.id}
+                  onClick={() => setInvite(null)}
+                >
+                  {t('cancel')}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={
+                    !invite.journalSlug ||
+                    !invite.roleSlug ||
+                    rowBusy === invite.row.id
+                  }
+                  onClick={() => {
+                    if (invite.roleSlug && invite.journalSlug)
+                      void sendInvite(
+                        invite.row,
+                        invite.roleSlug,
+                        invite.journalSlug,
+                      );
+                  }}
+                >
+                  {t(
+                    rowBusy === invite.row.id
+                      ? 'inviting'
+                      : 'confirmInviteAction',
+                  )}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

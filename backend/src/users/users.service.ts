@@ -1,3 +1,4 @@
+import { JOURNAL_INVITATION_ROLES } from './dto/create-role-invitation.dto';
 import {
   BadRequestException,
   ConflictException,
@@ -16,6 +17,7 @@ import {
   EntityManager,
   In,
   MoreThanOrEqual,
+  Not,
   Repository,
 } from 'typeorm';
 import type { RequestUser } from '../common/types/request-user';
@@ -152,19 +154,32 @@ export type PendingRoleInvitationJournal = {
   titleAr: string;
 };
 
-export type PendingRoleInvitationView = {
-  id: string;
-  roleSlug: string;
-  journal: PendingRoleInvitationJournal | null;
-  createdAt: string;
-  invitedBy: { displayName: string; email: string };
-};
-
-export type AdminUserPendingInvitation = {
-  id: string;
-  roleSlug: string;
-  journal: PendingRoleInvitationJournal | null;
-};
+function invitationView(inv: RoleInvitation) {
+  const expiresAt = new Date(
+    inv.createdAt.getTime() + ROLE_INVITATION_TTL_DAYS * 86_400_000,
+  );
+  const expired =
+    inv.status === RoleInvitationStatus.INVITED &&
+    expiresAt.getTime() < Date.now();
+  return {
+    id: inv.id,
+    roleSlug: inv.roleSlug,
+    journal: inv.journal
+      ? {
+          slug: inv.journal.slug,
+          titleEn: inv.journal.titleEn,
+          titleAr: inv.journal.titleAr,
+        }
+      : null,
+    createdAt: inv.createdAt.toISOString(),
+    status: expired ? ('expired' as const) : inv.status,
+    resolvedAt: expired
+      ? expiresAt.toISOString()
+      : (inv.resolvedAt?.toISOString() ?? null),
+    cancellationReason: inv.cancellationReason ?? null,
+  };
+}
+type RoleInvitationRecord = ReturnType<typeof invitationView>;
 
 export type AdminUserRow = {
   id: string;
@@ -173,7 +188,12 @@ export type AdminUserRow = {
   affiliation: string | null;
   willingToReview: boolean;
   roleSlugs: string[];
-  pendingRoleInvitations: AdminUserPendingInvitation[];
+  journalAssignments: {
+    roleSlug: string;
+    journal: PendingRoleInvitationJournal;
+  }[];
+  pendingRoleInvitations: RoleInvitationRecord[];
+  invitationHistory: RoleInvitationRecord[];
 };
 
 export type AdminUserListResult = {
@@ -440,13 +460,35 @@ export class UsersService {
     }
 
     const userIds = users.map((u) => u.id);
-    if (managed) {
-      const seats = await this.usersRepo.manager
-        .getRepository(JournalMembership)
-        .findBy({
+    const seats = await this.usersRepo.manager
+      .getRepository(JournalMembership)
+      .find({
+        where: {
           userId: In(userIds),
-          journalId: In(managed),
-        });
+          ...(managed ? { journalId: In(managed) } : {}),
+        },
+        relations: { journal: true },
+        select: {
+          userId: true,
+          roleSlug: true,
+          journal: { slug: true, titleEn: true, titleAr: true },
+        },
+        order: { journal: { slug: 'ASC' } },
+      });
+    const assignments = new Map<string, AdminUserRow['journalAssignments']>();
+    for (const { userId, roleSlug, journal } of seats) {
+      const list = assignments.get(userId) ?? [];
+      list.push({
+        roleSlug,
+        journal: {
+          slug: journal.slug,
+          titleEn: journal.titleEn,
+          titleAr: journal.titleAr,
+        },
+      });
+      assignments.set(userId, list);
+    }
+    if (managed) {
       return {
         total,
         items: users.map((u) => ({
@@ -456,44 +498,31 @@ export class UsersService {
           affiliation: u.affiliation,
           willingToReview: u.willingToReview,
           roleSlugs: [
-            ...new Set(
-              seats.filter((m) => m.userId === u.id).map((m) => m.roleSlug),
-            ),
+            ...new Set((assignments.get(u.id) ?? []).map((m) => m.roleSlug)),
           ],
+          journalAssignments: assignments.get(u.id) ?? [],
           pendingRoleInvitations: [],
+          invitationHistory: [],
         })),
       };
     }
-    const privilegedSlugs = [
-      ROLE_SLUGS.EDITOR,
-      ROLE_SLUGS.JOURNAL_MANAGER,
-      ROLE_SLUGS.SECTION_EDITOR,
-    ];
-    const pendingInvites = await this.roleInvRepo.find({
+    const invitations = await this.roleInvRepo.find({
       where: {
         inviteeUserId: In(userIds),
-        status: RoleInvitationStatus.INVITED,
-        roleSlug: In(privilegedSlugs),
-        createdAt: MoreThanOrEqual(invitationCutoff()),
+        roleSlug: In(JOURNAL_INVITATION_ROLES),
       },
       relations: ['journal'],
-      select: ['id', 'inviteeUserId', 'roleSlug', 'journalId'],
+      order: { createdAt: 'DESC', id: 'DESC' },
     });
-    const invitesByUser = new Map<string, AdminUserPendingInvitation[]>();
-    for (const inv of pendingInvites) {
-      const list = invitesByUser.get(inv.inviteeUserId) ?? [];
-      list.push({
-        id: inv.id,
-        roleSlug: inv.roleSlug,
-        journal: inv.journal
-          ? {
-              slug: inv.journal.slug,
-              titleEn: inv.journal.titleEn,
-              titleAr: inv.journal.titleAr,
-            }
-          : null,
-      });
-      invitesByUser.set(inv.inviteeUserId, list);
+    const pending = new Map<string, RoleInvitationRecord[]>();
+    const history = new Map<string, RoleInvitationRecord[]>();
+    for (const invitation of invitations) {
+      const view = invitationView(invitation);
+      const group =
+        view.status === RoleInvitationStatus.INVITED ? pending : history;
+      const list = group.get(invitation.inviteeUserId) ?? [];
+      list.push(view);
+      group.set(invitation.inviteeUserId, list);
     }
 
     // One query for the whole page. This used to be a `Promise.all` of
@@ -511,7 +540,9 @@ export class UsersService {
       affiliation: u.affiliation,
       willingToReview: u.willingToReview,
       roleSlugs: roleResults[i]?.roleSlugs ?? [],
-      pendingRoleInvitations: invitesByUser.get(u.id) ?? [],
+      journalAssignments: assignments.get(u.id) ?? [],
+      pendingRoleInvitations: pending.get(u.id) ?? [],
+      invitationHistory: history.get(u.id) ?? [],
     }));
 
     return { items, total };
@@ -1001,35 +1032,12 @@ export class UsersService {
     roleSlug: string,
     journalSlug: string,
   ): Promise<RoleInvitation> {
-    const allowedRoles = [
-      ROLE_SLUGS.EDITOR,
-      ROLE_SLUGS.JOURNAL_MANAGER,
-      ROLE_SLUGS.SECTION_EDITOR,
-    ] as const;
-    if (!allowedRoles.includes(roleSlug as (typeof allowedRoles)[number])) {
+    if (!JOURNAL_INVITATION_ROLES.some((role) => role === roleSlug)) {
       throw new BadRequestException({
-        message:
-          'Only editor, journal_manager, and section_editor role invitations are supported',
+        message: 'Unsupported journal appointment role',
         code: 'VALIDATION_ERROR',
       });
     }
-    return this.createPrivilegedRoleInvitation(
-      actorUserId,
-      targetUserId,
-      roleSlug as (typeof allowedRoles)[number],
-      journalSlug,
-    );
-  }
-
-  private async createPrivilegedRoleInvitation(
-    actorUserId: string,
-    targetUserId: string,
-    roleSlug:
-      | typeof ROLE_SLUGS.EDITOR
-      | typeof ROLE_SLUGS.JOURNAL_MANAGER
-      | typeof ROLE_SLUGS.SECTION_EDITOR,
-    journalSlug: string,
-  ): Promise<RoleInvitation> {
     assertOtherAdministrativeTarget(targetUserId, actorUserId);
     const trimmedSlug = journalSlug.trim();
     if (!trimmedSlug) {
@@ -1044,16 +1052,6 @@ export class UsersService {
     > = null;
     const saved = await this.roleInvRepo.manager.transaction(async (em) => {
       await this.assertRoleInvitationSponsor(em, actorUserId);
-      const target = await em.getRepository(User).findOne({
-        where: { id: targetUserId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!target) {
-        throw new NotFoundException({
-          message: 'User not found',
-          code: 'NOT_FOUND',
-        });
-      }
       const journal = await em.getRepository(Journal).findOne({
         where: { slug: trimmedSlug, isActive: true },
         lock: { mode: 'pessimistic_write' },
@@ -1062,6 +1060,16 @@ export class UsersService {
         throw new BadRequestException({
           message: 'Select an active target journal',
           code: 'VALIDATION_ERROR',
+        });
+      }
+      const target = await em.getRepository(User).findOne({
+        where: { id: targetUserId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!target) {
+        throw new NotFoundException({
+          message: 'User not found',
+          code: 'NOT_FOUND',
         });
       }
       const memberships = em.getRepository(JournalMembership);
@@ -1218,29 +1226,22 @@ export class UsersService {
     );
   }
 
-  async listMyPendingRoleInvitations(
-    inviteeUserId: string,
-  ): Promise<PendingRoleInvitationView[]> {
+  async listMyRoleInvitations(inviteeUserId: string, includeHistory = false) {
     const rows = await this.roleInvRepo.find({
       where: {
         inviteeUserId,
-        status: RoleInvitationStatus.INVITED,
-        createdAt: MoreThanOrEqual(invitationCutoff()),
+        ...(includeHistory
+          ? {}
+          : {
+              status: RoleInvitationStatus.INVITED,
+              createdAt: MoreThanOrEqual(invitationCutoff()),
+            }),
       },
       relations: ['invitedBy', 'journal'],
-      order: { createdAt: 'DESC' },
+      order: { createdAt: 'DESC', id: 'DESC' },
     });
     return rows.map((r) => ({
-      id: r.id,
-      roleSlug: r.roleSlug,
-      journal: r.journal
-        ? {
-            slug: r.journal.slug,
-            titleEn: r.journal.titleEn,
-            titleAr: r.journal.titleAr,
-          }
-        : null,
-      createdAt: r.createdAt.toISOString(),
+      ...invitationView(r),
       invitedBy: {
         displayName: r.invitedBy.displayName,
         email: r.invitedBy.email,
@@ -1302,121 +1303,178 @@ export class UsersService {
       | RoleInvitationStatus.CANCELLED
       | RoleInvitationStatus.DECLINED,
   ): Promise<void> {
-    await this.roleInvRepo.manager.transaction(async (em) => {
-      const invitations = em.getRepository(RoleInvitation);
-      const inv = await invitations.findOne({
-        where: { id: invitationId, inviteeUserId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!inv) {
-        throw new NotFoundException({
-          message: 'Invitation not found',
-          code: 'NOT_FOUND',
+    const notifications = await this.roleInvRepo.manager.transaction(
+      async (em) => {
+        const invitations = em.getRepository(RoleInvitation);
+        // Every editor decision takes the journal lock before locking any invitation.
+        // Competing acceptances can then cancel each other's rows without a deadlock.
+        const candidate = await invitations.findOne({
+          where: { id: invitationId, inviteeUserId },
         });
-      }
-      if (inv.status !== RoleInvitationStatus.INVITED) {
-        throw new BadRequestException({
-          message: 'Invitation is not pending',
-          code: 'VALIDATION_ERROR',
+        if (candidate?.roleSlug === ROLE_SLUGS.EDITOR && candidate.journalId) {
+          await em.getRepository(Journal).findOne({
+            where: { id: candidate.journalId },
+            lock: { mode: 'pessimistic_write' },
+          });
+        }
+        let created: Awaited<
+          ReturnType<NotificationsService['createManyIfAbsent']>
+        > = [];
+        const inv = await invitations.findOne({
+          where: { id: invitationId, inviteeUserId },
+          lock: { mode: 'pessimistic_write' },
         });
-      }
-      if (status === RoleInvitationStatus.ACCEPTED) {
+        if (!inv) {
+          throw new NotFoundException({
+            message: 'Invitation not found',
+            code: 'NOT_FOUND',
+          });
+        }
+        if (inv.status !== RoleInvitationStatus.INVITED) {
+          throw new BadRequestException({
+            message: 'Invitation is not pending',
+            code:
+              inv.cancellationReason === 'position_filled'
+                ? 'INVITATION_POSITION_FILLED'
+                : 'INVITATION_RESOLVED',
+          });
+        }
         if (inv.createdAt < invitationCutoff()) {
           throw new BadRequestException({
             message: 'This invitation has expired',
             code: 'INVITATION_EXPIRED',
           });
         }
-        assertOtherAdministrativeTarget(inviteeUserId, inv.invitedByUserId);
-        const grants = em.getRepository(UserRole);
-        await this.assertRoleInvitationSponsor(em, inv.invitedByUserId);
-        if (!inv.journalId) {
-          throw new BadRequestException({
-            message:
-              'This invitation does not specify a target journal; ask an administrator to issue a journal-scoped invitation',
-            code: 'INVITATION_MISSING_JOURNAL',
-          });
-        }
-        const journal = await em.getRepository(Journal).findOne({
-          where: { id: inv.journalId },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (!journal || !journal.isActive) {
-          throw new BadRequestException({
-            message: 'The invited journal is not active',
-            code: 'VALIDATION_ERROR',
-          });
-        }
-        const role = await em
-          .getRepository(Role)
-          .findOneByOrFail({ slug: inv.roleSlug });
-        await grants.upsert({ userId: inviteeUserId, roleId: role.id }, [
-          'userId',
-          'roleId',
-        ]);
-        const memberships = em.getRepository(JournalMembership);
-        if (inv.roleSlug === ROLE_SLUGS.SECTION_EDITOR) {
-          if (
-            !(await memberships.existsBy({
-              userId: inviteeUserId,
-              journalId: journal.id,
-              roleSlug: ROLE_SLUGS.SECTION_EDITOR,
-            }))
-          ) {
-            await memberships.save(
-              memberships.create({
-                userId: inviteeUserId,
-                journalId: journal.id,
-                roleSlug: ROLE_SLUGS.SECTION_EDITOR,
-              }),
-            );
-          }
-        } else if (inv.roleSlug === ROLE_SLUGS.EDITOR) {
-          const existingEditor = await memberships.findOneBy({
-            journalId: journal.id,
-            roleSlug: ROLE_SLUGS.EDITOR,
-          });
-          if (existingEditor && existingEditor.userId !== inviteeUserId) {
-            throw new ConflictException({
-              message: 'This journal already has an editor-in-chief',
-              code: 'JOURNAL_ROLE_TAKEN',
+        if (status === RoleInvitationStatus.ACCEPTED) {
+          assertOtherAdministrativeTarget(inviteeUserId, inv.invitedByUserId);
+          const grants = em.getRepository(UserRole);
+          await this.assertRoleInvitationSponsor(em, inv.invitedByUserId);
+          if (!inv.journalId) {
+            throw new BadRequestException({
+              message:
+                'This invitation does not specify a target journal; ask an administrator to issue a journal-scoped invitation',
+              code: 'INVITATION_MISSING_JOURNAL',
             });
           }
-          if (!existingEditor) {
-            await memberships.save(
-              memberships.create({
-                userId: inviteeUserId,
-                journalId: journal.id,
-                roleSlug: ROLE_SLUGS.EDITOR,
-              }),
-            );
-          }
-        } else if (inv.roleSlug === ROLE_SLUGS.JOURNAL_MANAGER) {
-          const existingManager = await memberships.findOneBy({
-            journalId: journal.id,
-            roleSlug: ROLE_SLUGS.JOURNAL_MANAGER,
+          const journal = await em.getRepository(Journal).findOne({
+            where: { id: inv.journalId },
+            lock: { mode: 'pessimistic_write' },
           });
-          // Do not displace an active journal manager upon consent; vacant seats appoint immediately,
-          // while occupied seats await an explicit audited handover via setJournalManagerJournals.
-          if (!existingManager) {
-            await memberships.save(
-              memberships.create({
+          if (!journal || !journal.isActive) {
+            throw new BadRequestException({
+              message: 'The invited journal is not active',
+              code: 'VALIDATION_ERROR',
+            });
+          }
+          const role = await em
+            .getRepository(Role)
+            .findOneByOrFail({ slug: inv.roleSlug });
+          await grants.upsert({ userId: inviteeUserId, roleId: role.id }, [
+            'userId',
+            'roleId',
+          ]);
+          const memberships = em.getRepository(JournalMembership);
+          if (
+            inv.roleSlug === ROLE_SLUGS.SECTION_EDITOR ||
+            inv.roleSlug === ROLE_SLUGS.REVIEWER ||
+            inv.roleSlug === ROLE_SLUGS.COPYEDITOR
+          ) {
+            if (
+              !(await memberships.existsBy({
                 userId: inviteeUserId,
                 journalId: journal.id,
-                roleSlug: ROLE_SLUGS.JOURNAL_MANAGER,
-              }),
-            );
-            await em.query(
-              'INSERT INTO journal_manager_handovers (journal_id, actor_id, previous_manager_id, new_manager_id) VALUES ($1,$2,$3,$4)',
-              [journal.id, inv.invitedByUserId, null, inviteeUserId],
-            );
+                roleSlug: inv.roleSlug,
+              }))
+            ) {
+              await memberships.save(
+                memberships.create({
+                  userId: inviteeUserId,
+                  journalId: journal.id,
+                  roleSlug: inv.roleSlug,
+                }),
+              );
+            }
+          } else if (inv.roleSlug === ROLE_SLUGS.EDITOR) {
+            const existingEditor = await memberships.findOneBy({
+              journalId: journal.id,
+              roleSlug: ROLE_SLUGS.EDITOR,
+            });
+            if (existingEditor && existingEditor.userId !== inviteeUserId) {
+              throw new ConflictException({
+                message: 'This journal already has an editor-in-chief',
+                code: 'JOURNAL_ROLE_TAKEN',
+              });
+            }
+            if (!existingEditor) {
+              await memberships.save(
+                memberships.create({
+                  userId: inviteeUserId,
+                  journalId: journal.id,
+                  roleSlug: ROLE_SLUGS.EDITOR,
+                }),
+              );
+            }
+            const others = await invitations.findBy({
+              id: Not(inv.id),
+              journalId: journal.id,
+              roleSlug: ROLE_SLUGS.EDITOR,
+              status: RoleInvitationStatus.INVITED,
+              createdAt: MoreThanOrEqual(invitationCutoff()),
+            });
+            if (others.length) {
+              await invitations.update(
+                { id: In(others.map(({ id }) => id)) },
+                {
+                  status: RoleInvitationStatus.CANCELLED,
+                  resolvedAt: new Date(),
+                  cancellationReason: 'position_filled',
+                },
+              );
+              created = await this.notifications.createManyIfAbsent(
+                others.map((other) => ({
+                  userId: other.inviteeUserId,
+                  type: NOTIFICATION_TYPE.EDITOR_INVITATION_CANCELLED,
+                  params: {
+                    journalTitleEn: journal.titleEn,
+                    journalTitleAr: journal.titleAr,
+                  },
+                  href: '/dashboard',
+                  idempotencyKey: `editor_invitation_cancelled:${other.id}`,
+                })),
+                em,
+              );
+            }
+          } else if (inv.roleSlug === ROLE_SLUGS.JOURNAL_MANAGER) {
+            const existingManager = await memberships.findOneBy({
+              journalId: journal.id,
+              roleSlug: ROLE_SLUGS.JOURNAL_MANAGER,
+            });
+            // Do not displace an active journal manager upon consent; vacant seats appoint immediately,
+            // while occupied seats await an explicit audited handover via setJournalManagerJournals.
+            if (!existingManager) {
+              await memberships.save(
+                memberships.create({
+                  userId: inviteeUserId,
+                  journalId: journal.id,
+                  roleSlug: ROLE_SLUGS.JOURNAL_MANAGER,
+                }),
+              );
+              await em.query(
+                'INSERT INTO journal_manager_handovers (journal_id, actor_id, previous_manager_id, new_manager_id) VALUES ($1,$2,$3,$4)',
+                [journal.id, inv.invitedByUserId, null, inviteeUserId],
+              );
+            }
           }
         }
-      }
-      inv.status = status;
-      inv.resolvedAt = new Date();
-      await invitations.save(inv);
-    });
+        if (status === RoleInvitationStatus.CANCELLED)
+          inv.cancellationReason = 'withdrawn';
+        inv.status = status;
+        inv.resolvedAt = new Date();
+        await invitations.save(inv);
+        return created;
+      },
+    );
+    if (notifications.length) this.notifications.emitCreated(notifications);
   }
 
   /**

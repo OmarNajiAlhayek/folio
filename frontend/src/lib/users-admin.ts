@@ -1,3 +1,12 @@
+export const journalInvitationRoles = [
+  'editor',
+  'journal_manager',
+  'section_editor',
+  'reviewer',
+  'copyeditor',
+] as const;
+export type JournalInvitationRole = (typeof journalInvitationRoles)[number];
+
 export type AdminUserPendingInvitationJournal = {
   slug: string;
   titleEn: string;
@@ -10,6 +19,13 @@ export type AdminUserPendingInvitation = {
   journal: AdminUserPendingInvitationJournal | null;
 };
 
+export type JournalInvitationRecord = AdminUserPendingInvitation & {
+  status: 'invited' | 'accepted' | 'declined' | 'cancelled' | 'expired';
+  cancellationReason: 'position_filled' | 'withdrawn' | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
 export type AdminUserRow = {
   id: string;
   email: string;
@@ -17,7 +33,12 @@ export type AdminUserRow = {
   affiliation: string | null;
   willingToReview: boolean;
   roleSlugs: string[];
+  journalAssignments: {
+    roleSlug: string;
+    journal: AdminUserPendingInvitationJournal;
+  }[];
   pendingRoleInvitations: AdminUserPendingInvitation[];
+  invitationHistory?: JournalInvitationRecord[];
 };
 
 export type AdminUserListResult = {

@@ -175,6 +175,10 @@
       "title": "تم تسليم التحكيم",
       "body": "سلّم {reviewerDisplayName} تحكيمًا لـ {submissionTitle}."
     },
+    "editorInvitationCancelled": {
+      "title": "إلغاء دعوة رئاسة التحرير",
+      "body": "أُلغيت دعوتك بعد تعيين رئيس تحرير لمجلة {journalTitleAr}."
+    },
     "roleInvitation": {
       "title": "دعوة محرر",
       "body": "دعاك {invitedByDisplayName} للانضمام كـ {roleSlug}."
@@ -1156,9 +1160,20 @@
     "empty": "لا توجد مقالات في مجلتك بعد.",
     "loadFailed": "تعذّر تحميل القائمة."
   },
+  "InvitationStatus": {
+    "history": "سجل الدعوات",
+    "invited": "قيد الانتظار",
+    "accepted": "مقبولة",
+    "declined": "مرفوضة",
+    "cancelled": "ملغاة",
+    "expired": "منتهية الصلاحية",
+    "position_filled": "أُلغيت الدعوة بعد تعيين رئيس تحرير لهذه المجلة.",
+    "withdrawn": "سحب أحد المسؤولين هذه الدعوة.",
+    "alreadyResolved": "سبق الرد على هذه الدعوة أو سحبها."
+  },
   "JournalManagerUsers": {
     "title": "إدارة المستخدمين",
-    "hint": "يُمنح دور المحكّم أو المحرر النهائي مباشرة. رئيس التحرير ومحرر القسم ومدير المجلة يحتاجون إلى دعوة. بعد قبول رئيس التحرير أو محرر القسم، اختر المجلات التي يعملون فيها. إن لم تُحفظ مجلة تبقى قائمتهم فارغة.",
+    "hint": "اطّلع على المجلات التي يعمل فيها كل مستخدم. لإرسال دعوة، اختر المجلة ثم الدور.",
     "forbidden": "ليست لديك صلاحية لهذه الصفحة.",
     "searchLabel": "بحث عن مستخدمين",
     "searchPlaceholder": "البريد أو الاسم المعروض",
@@ -1170,7 +1185,17 @@
     "willingToReview": "مستعد للتحكيم",
     "rolesHeading": "الأدوار",
     "directRolesHeading": "أدوار مباشرة",
-    "inviteHeading": "أدوار بالدعوة",
+    "noJournalAssigned": "لم تُسند إليه مجلة",
+    "assignedSuffix": " · مُعيّن",
+    "pendingSuffix": " · دُعي",
+    "openInvite": "دعوة إلى مجلة",
+    "invitePerson": "دعوة {name}",
+    "inviteInstructions": "اختر المجلة لعرض الأدوار المتاحة لهذا المستخدم.",
+    "replaceManager": "كيفية استبدال مدير المجلة",
+    "replaceManagerHint": "من بطاقة المدير البديل، اختر المجلة وأرسل إليه دعوة لدور مدير المجلة. بعد قبوله الدعوة، افتح «إدارة التعيينات» في بطاقته، وأضف المجلة ثم احفظ وأكّد التسليم.",
+    "manageAppointments": "إدارة التعيينات",
+    "removeRoleLabel": "إزالة دور {role}",
+    "inviteHeading": "دعوات المجلات",
     "toggleReviewer": "محكّم",
     "toggleCopyeditor": "محرر نهائي",
     "inviteEditor": "دعوة كرئيس تحرير",
