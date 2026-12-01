@@ -52,4 +52,15 @@ export class UpdateStatusDto {
   @ArrayMaxSize(20)
   @IsUUID('all', { each: true })
   releaseReviewFileIds?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Reviews whose author-facing comments to share with this decision.',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsUUID('all', { each: true })
+  releaseReviewIds?: string[];
 }

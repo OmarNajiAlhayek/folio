@@ -248,6 +248,7 @@ export const updateSubmissionStatusSchema = z
     messageForAuthor: z.string().max(4000).optional(),
     revisionSeverity: z.enum(REVISION_SEVERITIES).optional(),
     releaseReviewFileIds: z.array(z.string().uuid()).max(20).optional(),
+    releaseReviewIds: z.array(z.string().uuid()).max(20).optional(),
   })
   .refine(
     (d) => d.status !== 'revisions_requested' || d.revisionSeverity != null,

@@ -381,6 +381,7 @@ export class SubmissionsController {
       {
         revisionSeverity: dto.revisionSeverity,
         releaseReviewFileIds: dto.releaseReviewFileIds,
+        releaseReviewIds: dto.releaseReviewIds,
       },
     );
   }

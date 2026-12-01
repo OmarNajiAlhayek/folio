@@ -7,13 +7,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { join } from 'path';
 import { readFile } from 'fs/promises';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
 import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { SubmissionFile } from '../entities/submission-file.entity';
+import { Review } from '../entities/review.entity';
 import { Notification } from '../entities/notification.entity';
 import { NOTIFICATION_TYPE } from '../notifications/notification-types';
 import { generateEntityId } from '@folio/shared';
@@ -68,6 +69,7 @@ export type UpdateStatusOptions = {
   revisionSeverity?: RevisionSeverity;
   /** Reviewer `review_response` files to release to the author with this decision. */
   releaseReviewFileIds?: string[];
+  releaseReviewIds?: string[];
 };
 
 @Injectable()
@@ -817,10 +819,14 @@ export class SubmissionLifecycleService {
       });
     }
     const releaseReviewFileIds = options?.releaseReviewFileIds ?? [];
-    if (releaseReviewFileIds.length > 0 && !decisionKind) {
+    const releaseReviewIds = [...new Set(options?.releaseReviewIds)];
+    if (
+      (releaseReviewFileIds.length > 0 || releaseReviewIds.length > 0) &&
+      !decisionKind
+    ) {
       throw new BadRequestException({
         message:
-          'releaseReviewFileIds is only allowed when setting accepted, rejected, or revisions_requested',
+          'Review comments and files can only be shared with an accept, reject, or revision decision',
         code: 'VALIDATION_ERROR',
       });
     }
@@ -841,6 +847,32 @@ export class SubmissionLifecycleService {
         // Claim the transition before anything observable happens. Two editors
         // deciding at once must not both send the author a decision letter.
         await claimStatusTransition(em, s.id, previousStatus, next);
+        let sharedReviews: Review[] = [];
+        if (releaseReviewIds.length > 0) {
+          const reviews = em.getRepository(Review);
+          sharedReviews = await reviews.find({
+            where: {
+              id: In(releaseReviewIds),
+              assignment: { submissionId: s.id },
+              releasedToAuthorAt: IsNull(),
+            },
+            select: ['id', 'commentsForAuthor'],
+            order: { submittedAt: 'ASC', id: 'ASC' },
+          });
+          if (
+            sharedReviews.length !== releaseReviewIds.length ||
+            sharedReviews.some((review) => !review.commentsForAuthor.trim())
+          ) {
+            throw new BadRequestException({
+              message:
+                'Select unshared reviews with comments for the author on this submission',
+              code: 'INVALID_REVIEW_RELEASE_SELECTION',
+            });
+          }
+          await reviews.update(releaseReviewIds, {
+            releasedToAuthorAt: new Date(),
+          });
+        }
         s.status = next;
         if (decisionKind) {
           s.messageForAuthor = trimmedMessage || null;
@@ -875,7 +907,12 @@ export class SubmissionLifecycleService {
               decision: decisionKind,
               editorId: user.sub,
               editorFolioLocale,
-              messageForAuthor: saved.messageForAuthor,
+              messageForAuthor: [
+                trimmedMessage,
+                ...sharedReviews.map((review) => review.commentsForAuthor),
+              ]
+                .filter(Boolean)
+                .join('\n\n'),
               isDeskReject: detailedDecisionKind === 'desk_reject',
               revisionSeverity: isRevisionDecision
                 ? (revisionSeverity ?? undefined)

@@ -37,4 +37,7 @@ export class Review extends BaseEntity {
 
   @Column({ name: 'submitted_at', type: 'timestamptz' })
   submittedAt: Date;
+
+  @Column({ name: 'released_to_author_at', type: 'timestamptz', nullable: true })
+  releasedToAuthorAt: Date | null;
 }

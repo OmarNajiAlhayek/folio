@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
 import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
@@ -697,6 +697,18 @@ export class ReviewWorkflowService {
     if (ids.length === 0) {
       return [];
     }
+    if (submission.authorId === user.sub) {
+      const reviews = await this.reviewsRepo.find({
+        where: { assignmentId: In(ids), releasedToAuthorAt: Not(IsNull()) },
+        select: ['id', 'commentsForAuthor', 'submittedAt'],
+        order: { submittedAt: 'ASC', id: 'ASC' },
+      });
+      return reviews.map(({ id, commentsForAuthor, submittedAt }) => ({
+        id,
+        commentsForAuthor,
+        submittedAt,
+      }));
+    }
     const editorial = await this.access.hasEditorialAccess(submission, user);
     const relations = editorial
       ? (['assignment', 'assignment.reviewer'] as const)
@@ -708,14 +720,6 @@ export class ReviewWorkflowService {
 
     if (editorial) {
       return reviews;
-    }
-
-    if (submission.authorId === user.sub) {
-      return reviews.map((r) => ({
-        id: r.id,
-        commentsForAuthor: r.commentsForAuthor,
-        submittedAt: r.submittedAt,
-      }));
     }
 
     return reviews.filter(
