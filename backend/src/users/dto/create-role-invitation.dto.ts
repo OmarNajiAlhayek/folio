@@ -1,10 +1,18 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
 
+export const JOURNAL_INVITATION_ROLES = [
+  'editor',
+  'journal_manager',
+  'section_editor',
+  'reviewer',
+  'copyeditor',
+] as const;
+
 export class CreateRoleInvitationDto {
-  @ApiProperty({ enum: ['editor', 'journal_manager', 'section_editor'] })
+  @ApiProperty({ enum: [...JOURNAL_INVITATION_ROLES] })
   @IsString()
-  @IsIn(['editor', 'journal_manager', 'section_editor'])
+  @IsIn([...JOURNAL_INVITATION_ROLES])
   roleSlug: string;
 
   @ApiProperty({

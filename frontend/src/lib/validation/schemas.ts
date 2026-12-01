@@ -1,3 +1,4 @@
+import { journalInvitationRoles } from '../users-admin';
 import { z } from 'zod';
 import { ORCID_PATTERN, isValidOrcidId } from '../orcid';
 import {
@@ -231,7 +232,7 @@ export const updateUserRolesSchema = z
 
 /** backend/src/users/dto/create-role-invitation.dto.ts */
 export const createRoleInvitationSchema = z.object({
-  roleSlug: z.enum(['editor', 'journal_manager', 'section_editor']),
+  roleSlug: z.enum(journalInvitationRoles),
   journalSlug: z.string().trim().min(1).max(40),
 });
 

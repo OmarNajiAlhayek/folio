@@ -4,9 +4,11 @@ import type React from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@/i18n/navigation';
-import { apiJson } from '@/lib/api';
+import { InvitationHistory } from '@/components/invitation-history';
+import type { JournalInvitationRecord } from '@/lib/users-admin';
+import { ApiError, apiJson } from '@/lib/api';
 import { ApiErrorState } from '@/components/api-error-state';
 import { useMe } from '@/lib/queries/auth';
 import { queryKeys } from '@/lib/query-keys';
@@ -61,11 +63,7 @@ type ReviewInviteRow = {
   submission?: { title: string };
 };
 
-type RoleInviteRow = {
-  id: string;
-  roleSlug: string;
-  journal: { slug: string; titleEn: string; titleAr: string } | null;
-  createdAt: string;
+type RoleInviteRow = JournalInvitationRecord & {
   invitedBy: { displayName: string; email: string };
 };
 
@@ -144,7 +142,21 @@ export default function DashboardPage() {
   const meQuery = useMe();
   const me = meQuery.data ?? null;
   const [reviewInvites, setReviewInvites] = useState<ReviewInviteRow[]>([]);
-  const [roleInvites, setRoleInvites] = useState<RoleInviteRow[]>([]);
+  const tStatus = useTranslations('InvitationStatus');
+  const [showHistory, setShowHistory] = useState(false);
+  const roleQuery = useQuery({
+    queryKey: queryKeys.roleInvitations(me?.id),
+    queryFn: ({ signal }) =>
+      apiJson<RoleInviteRow[]>('/users/me/role-invitations?history=true', {
+        signal,
+      }),
+    enabled: Boolean(me),
+    refetchOnWindowFocus: 'always',
+  });
+  const roleInvites = (roleQuery.data ?? []).filter(
+    (r) => r.status === 'invited',
+  );
+  const history = (roleQuery.data ?? []).filter((r) => r.status !== 'invited');
   const [invitesLoaded, setInvitesLoaded] = useState(false);
   const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
   const [emailPref, setEmailPref] = useState<'' | 'en' | 'ar'>('');
@@ -191,16 +203,6 @@ export default function DashboardPage() {
       setReviewInvites([]);
     }
 
-    loads.push(
-      apiJson<RoleInviteRow[]>('/users/me/role-invitations')
-        .then((rows) => {
-          if (!cancelled) setRoleInvites(rows);
-        })
-        .catch(() => {
-          if (!cancelled) setRoleInvites([]);
-        }),
-    );
-
     Promise.all(loads).finally(() => {
       if (!cancelled) setInvitesLoaded(true);
     });
@@ -209,21 +211,44 @@ export default function DashboardPage() {
     };
   }, [me]);
 
+  async function handleInvitationError(err: unknown, fallback: string) {
+    if (
+      err instanceof ApiError &&
+      [
+        'INVITATION_RESOLVED',
+        'INVITATION_POSITION_FILLED',
+        'INVITATION_EXPIRED',
+      ].includes(err.code ?? '')
+    ) {
+      await roleQuery.refetch();
+      setShowHistory(true);
+      toast.info(
+        tStatus(
+          err.code === 'INVITATION_POSITION_FILLED'
+            ? 'position_filled'
+            : err.code === 'INVITATION_EXPIRED'
+              ? 'expired'
+              : 'alreadyResolved',
+        ),
+      );
+    } else {
+      showApiError(err, fallback);
+    }
+  }
+
   async function acceptRoleInvite(id: string) {
     setRoleBusyId(id);
     try {
       await apiJson(`/role-invitations/${id}/accept`, { method: 'POST' });
-      const [profile, roles] = await Promise.all([
+      const [profile] = await Promise.all([
         apiJson<MeProfile>('/auth/me'),
-        apiJson<RoleInviteRow[]>('/users/me/role-invitations'),
+        roleQuery.refetch(),
       ]);
       queryClient.setQueryData(queryKeys.me, profile);
-      setRoleInvites(roles);
+
       toast.success(t('roleInviteAccepted'));
     } catch (err) {
-      showApiError(err, t('roleInviteAcceptFailed'), {
-        id: 'dashboard-role-invite-accept',
-      });
+      await handleInvitationError(err, t('roleInviteAcceptFailed'));
     } finally {
       setRoleBusyId(null);
     }
@@ -233,14 +258,10 @@ export default function DashboardPage() {
     setRoleBusyId(id);
     try {
       await apiJson(`/role-invitations/${id}/decline`, { method: 'POST' });
-      setRoleInvites(
-        await apiJson<RoleInviteRow[]>('/users/me/role-invitations'),
-      );
+      await roleQuery.refetch();
       toast.success(t('roleInviteDeclined'));
     } catch (err) {
-      showApiError(err, t('roleInviteDeclineFailed'), {
-        id: 'dashboard-role-invite-decline',
-      });
+      await handleInvitationError(err, t('roleInviteDeclineFailed'));
     } finally {
       setRoleBusyId(null);
     }
@@ -708,13 +729,20 @@ export default function DashboardPage() {
 
         {/* Right Column: Pending invitations OR visual Empty State (no blank space!) */}
         <div>
-          {!invitesLoaded ? (
+          {!invitesLoaded || roleQuery.isPending ? (
             <SkeletonBusyRegion label={tCommon('loading')}>
               <Skeleton className="h-64 rounded-2xl" />
             </SkeletonBusyRegion>
+          ) : roleQuery.isError && !hasPendingInvites ? (
+            <ApiErrorState
+              message={resolveApiError(roleQuery.error, t('loadFailed'))}
+              error={roleQuery.error}
+              retryLabel={tApi('retry')}
+              onRetry={() => void roleQuery.refetch()}
+            />
           ) : hasPendingInvites ? (
             <section
-              className="h-full rounded-2xl border border-s-4 border-s-accent/35 border-ink/10 dark:border-white/10 bg-surface p-6 shadow-sm"
+              className="rounded-2xl border border-s-4 border-s-accent/35 border-ink/10 dark:border-white/10 bg-surface p-6 shadow-sm"
               aria-labelledby="pending-invites-heading"
             >
               <div className="flex items-center justify-between gap-3 mb-2">
@@ -808,6 +836,9 @@ export default function DashboardPage() {
                           className="flex flex-col gap-4 rounded-xl border border-ink/10 dark:border-white/10 bg-surface-muted/50 p-4 transition-all duration-200 hover:bg-surface-muted/80 sm:flex-row sm:items-center sm:justify-between"
                         >
                           <div className="min-w-0">
+                            <span className="text-xs font-semibold text-accent">
+                              {tStatus('invited')}
+                            </span>
                             <p className="font-medium text-ink text-sm leading-normal">
                               {journalName
                                 ? r.roleSlug === 'editor'
@@ -831,7 +862,8 @@ export default function DashboardPage() {
                                       : t('roleInviteGenericJournalLine', {
                                           name: r.invitedBy.displayName,
                                           journal: journalName,
-                                          roleSlug: r.roleSlug,
+                                          roleSlug: getRoleLabel(r.roleSlug)
+                                            .label,
                                         })
                                 : r.roleSlug === 'editor'
                                   ? t('roleInviteEditorLine', {
@@ -847,7 +879,8 @@ export default function DashboardPage() {
                                         })
                                       : t('roleInviteGenericLine', {
                                           name: r.invitedBy.displayName,
-                                          roleSlug: r.roleSlug,
+                                          roleSlug: getRoleLabel(r.roleSlug)
+                                            .label,
                                         })}
                             </p>
                             {journalName ? (
@@ -890,7 +923,7 @@ export default function DashboardPage() {
           ) : (
             /* Elegant Empty State replacing blank space */
             <section
-              className="h-full flex flex-col items-center justify-center text-center p-8 rounded-2xl border border-dashed border-ink/15 dark:border-white/15 bg-linear-to-b from-surface/50 to-surface-muted/20"
+              className="flex flex-col items-center justify-center text-center p-8 rounded-2xl border border-dashed border-ink/15 dark:border-white/15 bg-linear-to-b from-surface/50 to-surface-muted/20"
               aria-label={t('noPendingInvitationsAria')}
             >
               <div className="relative flex items-center justify-center size-16 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 mb-5 shadow-xs">
@@ -917,6 +950,11 @@ export default function DashboardPage() {
               </p>
             </section>
           )}
+          <InvitationHistory
+            records={history}
+            roleName={(slug) => getRoleLabel(slug).label}
+            expanded={showHistory}
+          />
         </div>
       </div>
     </main>

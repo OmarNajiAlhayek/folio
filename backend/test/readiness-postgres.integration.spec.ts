@@ -529,6 +529,18 @@ type ApprovalRow = {
         ROLE_SLUGS.EDITOR,
         jInv.slug,
       );
+      const unrelated = await usersService.createRoleInvitation(
+        sys.id,
+        rival.id,
+        ROLE_SLUGS.REVIEWER,
+        jInv.slug,
+      );
+      const otherJournal = await usersService.createRoleInvitation(
+        sys.id,
+        rival.id,
+        ROLE_SLUGS.EDITOR,
+        jOther.slug,
+      );
       const [edRes1, edRes2] = await Promise.allSettled([
         usersService.acceptRoleInvitation(target.id, edInv1.id),
         usersService.acceptRoleInvitation(rival.id, edInv2.id),
@@ -550,6 +562,67 @@ type ApprovalRow = {
       expect(
         (await rbacService.getEffectiveForUser(loserId)).roleSlugs,
       ).not.toContain(ROLE_SLUGS.EDITOR);
+
+      const losingInvite = loserId === target.id ? edInv1 : edInv2;
+      const winningInvite = loserId === target.id ? edInv2 : edInv1;
+      expect(
+        await roleInvRepo.findOneByOrFail({ id: winningInvite.id }),
+      ).toMatchObject({ status: 'accepted' });
+      expect(
+        await roleInvRepo.findOneByOrFail({ id: losingInvite.id }),
+      ).toMatchObject({
+        status: 'cancelled',
+        cancellationReason: 'position_filled',
+      });
+      for (const unaffected of [unrelated, otherJournal]) {
+        expect(
+          (await roleInvRepo.findOneByOrFail({ id: unaffected.id })).status,
+        ).toBe('invited');
+      }
+      await expect(
+        usersService.acceptRoleInvitation(loserId, losingInvite.id),
+      ).rejects.toMatchObject({
+        response: { code: 'INVITATION_POSITION_FILLED' },
+      });
+      expect(await usersService.listMyRoleInvitations(loserId, true)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: losingInvite.id,
+            status: 'cancelled',
+            cancellationReason: 'position_filled',
+          }),
+        ]),
+      );
+      expect(
+        await dataSource.query(
+          'SELECT id FROM notifications WHERE user_id = $1 AND type = $2',
+          [loserId, 'editor_invitation_cancelled'],
+        ),
+      ).toHaveLength(1);
+
+      await usersService.cancelRoleInvitation(rival.id, unrelated.id, sys.id);
+      await roleInvRepo.update(otherJournal.id, {
+        createdAt: new Date(Date.now() - 31 * 86400000),
+      });
+      const adminRows = await usersService.listForRoleAdmin({
+        q: rival.email,
+        limit: 1,
+        offset: 0,
+      });
+      expect(adminRows.items[0].pendingRoleInvitations).toHaveLength(0);
+      expect(adminRows.items[0].invitationHistory).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: unrelated.id,
+            status: 'cancelled',
+            cancellationReason: 'withdrawn',
+          }),
+          expect.objectContaining({ id: otherJournal.id, status: 'expired' }),
+        ]),
+      );
+      expect(await usersService.listMyRoleInvitations(rival.id)).toHaveLength(
+        0,
+      );
 
       // Issuing a new editor invitation on the now-occupied journal rejects upfront
       await expect(
