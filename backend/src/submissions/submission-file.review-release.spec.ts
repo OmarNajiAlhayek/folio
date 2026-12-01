@@ -15,6 +15,7 @@ import { ReviewAssignment } from '../entities/review-assignment.entity';
 import { CopyeditAssignment } from '../entities/copyedit-assignment.entity';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
 import { User } from '../entities/user.entity';
+import { notificationsServiceMock } from '../notifications/notifications.service.mock';
 import type { RequestUser } from '../common/types/request-user';
 import { PERMISSION_SLUGS, ROLE_SLUGS } from '../rbac/permission-slugs';
 
@@ -27,6 +28,7 @@ describe('SubmissionFileService reviewer review file release', () => {
   const submission = {
     id: 'sub-1',
     slug: 'paper-one',
+    title: 'Paper one',
     authorId: 'author-1',
     journalId: 'journal-medj',
     status: SubmissionStatus.UNDER_REVIEW,
@@ -79,6 +81,7 @@ describe('SubmissionFileService reviewer review file release', () => {
       save: jest.fn((f: SubmissionFile) => Promise.resolve(f)),
       remove: jest.fn(),
     };
+    const em = { getRepository: () => filesRepo };
     assignmentsRepo = {
       // Ordered by assignedAt: asg-2 is the second reviewer.
       find: jest.fn().mockResolvedValue([{ id: 'asg-1' }, { id: 'asg-2' }]),
@@ -93,7 +96,15 @@ describe('SubmissionFileService reviewer review file release', () => {
           provide: getRepositoryToken(Submission),
           useValue: { findOne: jest.fn().mockResolvedValue(submission) },
         },
-        { provide: getRepositoryToken(SubmissionFile), useValue: filesRepo },
+        {
+          provide: getRepositoryToken(SubmissionFile),
+          useValue: Object.assign(filesRepo, {
+            manager: {
+              transaction: (work: (manager: typeof em) => unknown) => work(em),
+            },
+          }),
+        },
+        notificationsServiceMock,
         {
           provide: getRepositoryToken(ReviewAssignment),
           useValue: assignmentsRepo,
@@ -145,6 +156,7 @@ describe('SubmissionFileService reviewer review file release', () => {
   });
 
   it('records who released the file, and can revoke it', async () => {
+    notificationsServiceMock.useValue.createIfAbsent.mockClear();
     filesRepo.findOne.mockResolvedValue(reviewFile());
     const released = await service.setReviewFileRelease(
       'paper-one',
@@ -154,6 +166,17 @@ describe('SubmissionFileService reviewer review file release', () => {
     );
     expect(released.releasedToAuthorAt).toBeInstanceOf(Date);
     expect(released.releasedById).toBe('editor-1');
+    expect(
+      notificationsServiceMock.useValue.createIfAbsent,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: author.sub,
+        type: 'review_file_released',
+        params: { submissionTitle: submission.title },
+      }),
+      expect.anything(),
+    );
+    await service.setReviewFileRelease('paper-one', 'file-1', editor, true);
 
     filesRepo.findOne.mockResolvedValue(
       reviewFile({ releasedToAuthorAt: new Date(), releasedById: 'editor-1' }),
@@ -166,6 +189,9 @@ describe('SubmissionFileService reviewer review file release', () => {
     );
     expect(revoked.releasedToAuthorAt).toBeNull();
     expect(revoked.releasedById).toBeNull();
+    expect(
+      notificationsServiceMock.useValue.createIfAbsent,
+    ).toHaveBeenCalledTimes(1);
   });
 
   it('refuses to release anything that is not a reviewer review file', async () => {

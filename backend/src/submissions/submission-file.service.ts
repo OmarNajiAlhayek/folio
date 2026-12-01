@@ -40,6 +40,8 @@ import {
 import { LanguageToolService } from './language-tool.service';
 import mammoth from 'mammoth';
 import { resolveUploadRoot } from '../common/upload-root';
+import { NOTIFICATION_TYPE } from '../notifications/notification-types';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class SubmissionFileService {
@@ -54,6 +56,7 @@ export class SubmissionFileService {
     private readonly manuscriptStyles: ManuscriptStyleRegistryService,
     private readonly languageTool: LanguageToolService,
     private readonly journals: JournalDirectoryService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   uploadRoot(): string {
@@ -701,24 +704,48 @@ export class SubmissionFileService {
   ): Promise<SubmissionFile> {
     const s = await this.access.getBySlugOrThrow(submissionSlug);
     await this.access.assertStaffSubmissionScope(s, user);
-    const file = await this.filesRepo.findOne({
-      where: { id: fileId, submissionId: s.id },
-    });
-    if (!file) {
-      throw new NotFoundException({
-        message: 'File not found',
-        code: 'NOT_FOUND',
-      });
-    }
-    if (file.kind !== 'review_response') {
-      throw new BadRequestException({
-        message: 'Only reviewer review files can be released to the author',
-        code: 'VALIDATION_ERROR',
-      });
-    }
-    file.releasedToAuthorAt = released ? new Date() : null;
-    file.releasedById = released ? user.sub : null;
-    return this.filesRepo.save(file);
+    const { file, notification } = await this.filesRepo.manager.transaction(
+      async (em) => {
+        const files = em.getRepository(SubmissionFile);
+        const file = await files.findOne({
+          where: { id: fileId, submissionId: s.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!file) {
+          throw new NotFoundException({
+            message: 'File not found',
+            code: 'NOT_FOUND',
+          });
+        }
+        if (file.kind !== 'review_response') {
+          throw new BadRequestException({
+            message: 'Only reviewer review files can be released to the author',
+            code: 'VALIDATION_ERROR',
+          });
+        }
+        if (released === (file.releasedToAuthorAt != null)) {
+          return { file, notification: null };
+        }
+        file.releasedToAuthorAt = released ? new Date() : null;
+        file.releasedById = released ? user.sub : null;
+        const saved = await files.save(file);
+        const notification = released
+          ? await this.notifications.createIfAbsent(
+              {
+                userId: s.authorId,
+                type: NOTIFICATION_TYPE.REVIEW_FILE_RELEASED,
+                params: { submissionTitle: s.title },
+                href: `/submissions/${submissionSlug}`,
+                idempotencyKey: `review_file_released:${file.id}:${randomUUID()}`,
+              },
+              em,
+            )
+          : null;
+        return { file: saved, notification };
+      },
+    );
+    if (notification) this.notifications.emitCreated([notification]);
+    return file;
   }
 
   async deleteFile(

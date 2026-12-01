@@ -37,7 +37,6 @@ function applyReadToList(
   filter: NotificationFilter,
   id: string,
   readAt: string,
-  sourceItem: NotificationItem | undefined,
 ): InfiniteData<NotificationListResponse> {
   if (filter === 'unread') {
     return {
@@ -49,21 +48,14 @@ function applyReadToList(
     };
   }
   if (filter === 'read') {
-    if (!sourceItem) return data;
-    const readItem = patchItemRead(sourceItem, readAt);
-    return {
-      ...data,
-      pages: data.pages.map((page, index) =>
-        index === 0 ? { ...page, items: [readItem, ...page.items] } : page,
-      ),
-    };
+    return data;
   }
   return {
     ...data,
     pages: data.pages.map((page) => ({
       ...page,
       items: page.items.map((item) =>
-        item.id === id ? patchItemRead(item, readAt) : item,
+        item.id === id && !item.readAt ? patchItemRead(item, readAt) : item,
       ),
     })),
   };
@@ -122,34 +114,27 @@ export function optimisticMarkNotificationRead(
 ): void {
   const readAt = new Date().toISOString();
 
+  const allListData = queryClient.getQueriesData<
+    InfiniteData<NotificationListResponse>
+  >({ queryKey: ['notifications', 'list'] });
+
+  const wasUnread = allListData.some(([, data]) =>
+    data?.pages.some((page) =>
+      page.items.some((item) => item.id === id && item.readAt === null),
+    ),
+  );
+  if (!wasUnread) return;
+
   queryClient.setQueryData<{ count: number }>(
     queryKeys.notificationsUnread,
     (old) => (old ? { count: Math.max(0, old.count - 1) } : old),
   );
 
-  const allListData = queryClient.getQueriesData<
-    InfiniteData<NotificationListResponse>
-  >({ queryKey: ['notifications', 'list'] });
-
-  // Find the item's current data so the 'read' filter can prepend it
-  let sourceItem: NotificationItem | undefined;
-  for (const [, data] of allListData) {
-    if (!data) continue;
-    for (const page of data.pages) {
-      sourceItem = page.items.find((item) => item.id === id);
-      if (sourceItem) break;
-    }
-    if (sourceItem) break;
-  }
-
   for (const [key, data] of allListData) {
     if (!data) continue;
     const filter = listFilterFromQueryKey(key);
     if (!filter) continue;
-    queryClient.setQueryData(
-      key,
-      applyReadToList(data, filter, id, readAt, sourceItem),
-    );
+    queryClient.setQueryData(key, applyReadToList(data, filter, id, readAt));
   }
 }
 

@@ -2,10 +2,12 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Query,
   Sse,
   UseGuards,
+  type MessageEvent,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
@@ -51,7 +53,9 @@ export class NotificationsController {
 
   @Get('unread-count')
   unreadCount(@CurrentUser() user: RequestUser) {
-    return this.notifications.unreadCount(user.sub).then((count) => ({ count }));
+    return this.notifications
+      .unreadCount(user.sub)
+      .then((count) => ({ count }));
   }
 
   @Patch('read-all')
@@ -62,7 +66,7 @@ export class NotificationsController {
   @Patch(':id/read')
   markRead(
     @CurrentUser() user: RequestUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.notifications.markRead(user.sub, id);
   }
@@ -75,13 +79,10 @@ export class NotificationsController {
 
     const connected$ = defer(() =>
       from(this.notifications.unreadCount(userId)).pipe(
-        map(
-          (unreadCount) =>
-            ({
-              type: 'connected',
-              data: JSON.stringify({ unreadCount }),
-            }) as MessageEvent,
-        ),
+        map((unreadCount): MessageEvent => ({
+          type: 'connected',
+          data: JSON.stringify({ unreadCount }),
+        })),
       ),
     );
 

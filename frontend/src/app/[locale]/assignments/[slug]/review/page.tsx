@@ -216,6 +216,7 @@ export default function ReviewFormPage() {
         setContextMissing('invited');
         return;
       }
+      setDiscussions(row.discussions ?? []);
       if (row.status === 'completed') {
         setContextMissing('completed');
         return;
@@ -224,7 +225,6 @@ export default function ReviewFormPage() {
         setContextMissing('notOpen');
         return;
       }
-      if (row.discussions) setDiscussions(row.discussions);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         redirectToLogin(router, pathname);
@@ -255,6 +255,12 @@ export default function ReviewFormPage() {
       setPageLoading(false);
     });
   }, [loadContext, router, pathname, t]);
+
+  useEffect(() => {
+    if (!pageLoading && window.location.hash === '#discussions-heading') {
+      document.getElementById('discussions-heading')?.scrollIntoView();
+    }
+  }, [pageLoading]);
 
   useEffect(() => {
     apiJson<{ value: string }>('/journal/settings/reviewer-guidelines')
@@ -464,6 +470,182 @@ export default function ReviewFormPage() {
   const showForm =
     assignment && assignment.status === 'accepted' && !contextMissing;
 
+  const discussionSection = (
+    <section
+      className="rounded-xl border border-ink/10 bg-surface p-6 shadow-sm sm:p-8"
+      aria-labelledby="discussions-heading"
+    >
+      <h2
+        id="discussions-heading"
+        className="font-sans text-xs font-semibold uppercase tracking-wider text-ink/50"
+      >
+        {t('discussionsSection')}
+      </h2>
+
+      {discussions.length === 0 && !showNewDiscussion && (
+        <p className="mt-4 text-sm text-ink/50">{t('noDiscussions')}</p>
+      )}
+
+      {discussions.length > 0 && (
+        <ul className="mt-4 space-y-3">
+          {discussions.map((disc) => {
+            const isExpanded = expandedDiscussionId === disc.id;
+            const lastMsg = disc.messages[disc.messages.length - 1];
+            return (
+              <li
+                key={disc.id}
+                className="rounded-lg border border-ink/10 bg-paper/50"
+              >
+                <button
+                  type="button"
+                  className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left"
+                  onClick={() =>
+                    setExpandedDiscussionId(isExpanded ? null : disc.id)
+                  }
+                  aria-expanded={isExpanded}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-ink">
+                      {disc.subject || t('noSubject')}
+                    </span>
+                    {!isExpanded && lastMsg && (
+                      <span className="mt-0.5 block truncate text-xs text-ink/50">
+                        {lastMsg.author?.displayName ?? '—'}:{' '}
+                        {lastMsg.body}
+                      </span>
+                    )}
+                  </span>
+                  {isExpanded ? (
+                    <ChevronUp
+                      className="mt-0.5 size-4 shrink-0 text-ink/40"
+                      aria-hidden
+                    />
+                  ) : (
+                    <ChevronDown
+                      className="mt-0.5 size-4 shrink-0 text-ink/40"
+                      aria-hidden
+                    />
+                  )}
+                </button>
+                {isExpanded && (
+                  <div className="border-t border-ink/8 px-4 pb-4">
+                    <ul className="mt-3 space-y-3">
+                      {disc.messages.map((msg) => (
+                        <li key={msg.id} className="text-sm">
+                          <span className="font-semibold text-ink">
+                            {msg.author?.displayName ?? '—'}
+                          </span>
+                          <span className="ms-2 text-xs text-ink/45">
+                            {new Date(msg.createdAt).toLocaleDateString(
+                              undefined,
+                              {
+                                year: 'numeric',
+                                month: 'short',
+                                day: 'numeric',
+                              },
+                            )}
+                          </span>
+                          <p className="mt-1 whitespace-pre-wrap text-ink/80">
+                            {msg.body}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-4">
+                      <textarea
+                        rows={3}
+                        placeholder={t('reply') + '…'}
+                        value={replyBodies[disc.id] ?? ''}
+                        onChange={(e) =>
+                          setReplyBodies((prev) => ({
+                            ...prev,
+                            [disc.id]: e.target.value,
+                          }))
+                        }
+                        className={cn(
+                          'w-full resize-y rounded-lg border border-ink/15 bg-surface px-3 py-2 text-sm text-ink',
+                          'outline-none focus-visible:border-accent/40 focus-visible:ring-2 focus-visible:ring-accent/30',
+                        )}
+                      />
+                      <Button
+                        size="sm"
+                        className="mt-2"
+                        loading={submittingReply === disc.id}
+                        onClick={() => void submitReply(disc.id)}
+                      >
+                        {t('sendMessage')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {showNewDiscussion ? (
+        <div className="mt-4 rounded-lg border border-ink/10 bg-paper/50 p-4">
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+              {t('subject')}
+            </span>
+            <input
+              type="text"
+              value={newDiscSubject}
+              onChange={(e) => setNewDiscSubject(e.target.value)}
+              maxLength={500}
+              className={cn(
+                'rounded-lg border border-ink/15 bg-surface px-3 py-2 text-sm text-ink',
+                'outline-none focus-visible:border-accent/40 focus-visible:ring-2 focus-visible:ring-accent/30',
+              )}
+            />
+          </label>
+          <label className="mt-3 flex flex-col gap-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+              {t('discussionBody')}
+            </span>
+            <textarea
+              rows={4}
+              value={newDiscBody}
+              onChange={(e) => setNewDiscBody(e.target.value)}
+              className={cn(
+                'resize-y rounded-lg border border-ink/15 bg-surface px-3 py-2 text-sm text-ink',
+                'outline-none focus-visible:border-accent/40 focus-visible:ring-2 focus-visible:ring-accent/30',
+              )}
+            />
+          </label>
+          <div className="mt-3 flex gap-2">
+            <Button
+              size="sm"
+              loading={submittingDiscussion}
+              onClick={() => void submitNewDiscussion()}
+            >
+              {t('sendMessage')}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={submittingDiscussion}
+              onClick={() => setShowNewDiscussion(false)}
+            >
+              {tCommon('cancel')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowNewDiscussion(true)}
+          className="mt-4 flex items-center gap-1.5 text-sm font-medium text-accent hover:underline"
+        >
+          <Plus className="size-4" aria-hidden />
+          {t('startDiscussion')}
+        </button>
+      )}
+    </section>
+  );
+
   return (
     <main className={PAGE_SHELL}>
       <Link
@@ -583,6 +765,10 @@ export default function ReviewFormPage() {
             </Link>
           </div>
         )}
+
+      {!pageLoading && !contextError && contextMissing === 'completed' && (
+        <div className="mt-6">{discussionSection}</div>
+      )}
 
       {!pageLoading &&
         !contextError &&
@@ -856,180 +1042,7 @@ export default function ReviewFormPage() {
               ) : null}
             </section>
 
-            {/* Section 4: Review Discussions */}
-            <section
-              className="rounded-xl border border-ink/10 bg-surface p-6 shadow-sm sm:p-8"
-              aria-labelledby="discussions-heading"
-            >
-              <h2
-                id="discussions-heading"
-                className="font-sans text-xs font-semibold uppercase tracking-wider text-ink/50"
-              >
-                {t('discussionsSection')}
-              </h2>
-
-              {discussions.length === 0 && !showNewDiscussion && (
-                <p className="mt-4 text-sm text-ink/50">{t('noDiscussions')}</p>
-              )}
-
-              {discussions.length > 0 && (
-                <ul className="mt-4 space-y-3">
-                  {discussions.map((disc) => {
-                    const isExpanded = expandedDiscussionId === disc.id;
-                    const lastMsg = disc.messages[disc.messages.length - 1];
-                    return (
-                      <li
-                        key={disc.id}
-                        className="rounded-lg border border-ink/10 bg-paper/50"
-                      >
-                        <button
-                          type="button"
-                          className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left"
-                          onClick={() =>
-                            setExpandedDiscussionId(isExpanded ? null : disc.id)
-                          }
-                          aria-expanded={isExpanded}
-                        >
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-semibold text-ink">
-                              {disc.subject || t('noSubject')}
-                            </span>
-                            {!isExpanded && lastMsg && (
-                              <span className="mt-0.5 block truncate text-xs text-ink/50">
-                                {lastMsg.author?.displayName ?? '—'}:{' '}
-                                {lastMsg.body}
-                              </span>
-                            )}
-                          </span>
-                          {isExpanded ? (
-                            <ChevronUp
-                              className="mt-0.5 size-4 shrink-0 text-ink/40"
-                              aria-hidden
-                            />
-                          ) : (
-                            <ChevronDown
-                              className="mt-0.5 size-4 shrink-0 text-ink/40"
-                              aria-hidden
-                            />
-                          )}
-                        </button>
-                        {isExpanded && (
-                          <div className="border-t border-ink/8 px-4 pb-4">
-                            <ul className="mt-3 space-y-3">
-                              {disc.messages.map((msg) => (
-                                <li key={msg.id} className="text-sm">
-                                  <span className="font-semibold text-ink">
-                                    {msg.author?.displayName ?? '—'}
-                                  </span>
-                                  <span className="ms-2 text-xs text-ink/45">
-                                    {new Date(msg.createdAt).toLocaleDateString(
-                                      undefined,
-                                      {
-                                        year: 'numeric',
-                                        month: 'short',
-                                        day: 'numeric',
-                                      },
-                                    )}
-                                  </span>
-                                  <p className="mt-1 whitespace-pre-wrap text-ink/80">
-                                    {msg.body}
-                                  </p>
-                                </li>
-                              ))}
-                            </ul>
-                            <div className="mt-4">
-                              <textarea
-                                rows={3}
-                                placeholder={t('reply') + '…'}
-                                value={replyBodies[disc.id] ?? ''}
-                                onChange={(e) =>
-                                  setReplyBodies((prev) => ({
-                                    ...prev,
-                                    [disc.id]: e.target.value,
-                                  }))
-                                }
-                                className={cn(
-                                  'w-full resize-y rounded-lg border border-ink/15 bg-surface px-3 py-2 text-sm text-ink',
-                                  'outline-none focus-visible:border-accent/40 focus-visible:ring-2 focus-visible:ring-accent/30',
-                                )}
-                              />
-                              <Button
-                                size="sm"
-                                className="mt-2"
-                                loading={submittingReply === disc.id}
-                                onClick={() => void submitReply(disc.id)}
-                              >
-                                {t('sendMessage')}
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-
-              {showNewDiscussion ? (
-                <div className="mt-4 rounded-lg border border-ink/10 bg-paper/50 p-4">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-ink/50">
-                      {t('subject')}
-                    </span>
-                    <input
-                      type="text"
-                      value={newDiscSubject}
-                      onChange={(e) => setNewDiscSubject(e.target.value)}
-                      maxLength={500}
-                      className={cn(
-                        'rounded-lg border border-ink/15 bg-surface px-3 py-2 text-sm text-ink',
-                        'outline-none focus-visible:border-accent/40 focus-visible:ring-2 focus-visible:ring-accent/30',
-                      )}
-                    />
-                  </label>
-                  <label className="mt-3 flex flex-col gap-1">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-ink/50">
-                      {t('discussionBody')}
-                    </span>
-                    <textarea
-                      rows={4}
-                      value={newDiscBody}
-                      onChange={(e) => setNewDiscBody(e.target.value)}
-                      className={cn(
-                        'resize-y rounded-lg border border-ink/15 bg-surface px-3 py-2 text-sm text-ink',
-                        'outline-none focus-visible:border-accent/40 focus-visible:ring-2 focus-visible:ring-accent/30',
-                      )}
-                    />
-                  </label>
-                  <div className="mt-3 flex gap-2">
-                    <Button
-                      size="sm"
-                      loading={submittingDiscussion}
-                      onClick={() => void submitNewDiscussion()}
-                    >
-                      {t('sendMessage')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={submittingDiscussion}
-                      onClick={() => setShowNewDiscussion(false)}
-                    >
-                      {tCommon('cancel')}
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowNewDiscussion(true)}
-                  className="mt-4 flex items-center gap-1.5 text-sm font-medium text-accent hover:underline"
-                >
-                  <Plus className="size-4" aria-hidden />
-                  {t('startDiscussion')}
-                </button>
-              )}
-            </section>
+            {discussionSection}
 
             {/* Section 5 + form: Recommendations + Comments */}
             <section

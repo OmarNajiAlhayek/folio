@@ -8,6 +8,7 @@ import { Submission } from '../entities/submission.entity';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
 import { JournalMembershipService } from './journal-membership.service';
 import { StaffReleaseService } from './staff-release.service';
+import { notificationsServiceMock } from '../notifications/notifications.service.mock';
 
 const USER = 'user-1';
 const JOURNAL = 'journal-a';
@@ -31,63 +32,76 @@ describe('StaffReleaseService', () => {
     assignmentsFind = jest.fn().mockResolvedValue([]);
     assignmentsDelete = jest.fn().mockResolvedValue(undefined);
     assignmentsCount = jest.fn().mockResolvedValue(0);
-    assignmentsSave = jest.fn().mockResolvedValue(undefined);
+    assignmentsSave = jest.fn((rows: Array<Record<string, unknown>>) =>
+      Promise.resolve(rows.map((row) => ({ id: 'replacement-1', ...row }))),
+    );
     submissionsFind = jest.fn().mockResolvedValue([]);
     // By default the person holds no seat on the journal any more.
     filterUserIdsInJournal = jest.fn().mockResolvedValue([]);
     filterStaffUserIdsInJournal = jest.fn().mockResolvedValue([]);
     listUserIdsForJournal = jest.fn().mockResolvedValue([]);
 
+    const journals = {
+      find: jest.fn().mockResolvedValue([{ id: JOURNAL }, { id: 'b' }]),
+      findOne: jest.fn().mockResolvedValue({ id: JOURNAL }),
+    };
+    const sections = { find: jest.fn().mockResolvedValue([{ id: 'sec-1' }]) };
+    const links = { find: linksFind, delete: linksDelete };
+    const assignments = {
+      find: assignmentsFind,
+      delete: assignmentsDelete,
+      count: assignmentsCount,
+      save: assignmentsSave,
+      create: (row: unknown) => row,
+    };
+    const submissions = { find: submissionsFind };
+    const memberships = {
+      filterUserIdsInJournal,
+      filterStaffUserIdsInJournal,
+      listUserIdsForJournal,
+    };
+    const repositories = new Map<unknown, unknown>([
+      [Journal, journals],
+      [JournalSection, sections],
+      [SectionEditorLink, links],
+      [SectionEditorAssignment, assignments],
+      [Submission, submissions],
+    ]);
+    const em = { getRepository: (entity: unknown) => repositories.get(entity) };
+    const assignmentsWithManager = Object.assign(assignments, {
+      manager: {
+        ...em,
+        transaction: (work: (manager: typeof em) => unknown) => work(em),
+      },
+    });
     const moduleRef = await Test.createTestingModule({
       providers: [
         StaffReleaseService,
-        {
-          provide: getRepositoryToken(Journal),
-          useValue: {
-            find: jest.fn().mockResolvedValue([{ id: JOURNAL }, { id: 'b' }]),
-          },
-        },
-        {
-          provide: getRepositoryToken(JournalSection),
-          useValue: { find: jest.fn().mockResolvedValue([{ id: 'sec-1' }]) },
-        },
-        {
-          provide: getRepositoryToken(SectionEditorLink),
-          useValue: { find: linksFind, delete: linksDelete },
-        },
+        notificationsServiceMock,
+        { provide: getRepositoryToken(Journal), useValue: journals },
+        { provide: getRepositoryToken(JournalSection), useValue: sections },
+        { provide: getRepositoryToken(SectionEditorLink), useValue: links },
         {
           provide: getRepositoryToken(SectionEditorAssignment),
-          useValue: {
-            find: assignmentsFind,
-            delete: assignmentsDelete,
-            count: assignmentsCount,
-            save: assignmentsSave,
-            create: (row: unknown) => row,
-          },
+          useValue: assignmentsWithManager,
         },
-        {
-          provide: getRepositoryToken(Submission),
-          useValue: {
-            find: submissionsFind,
-            manager: {
-              getRepository: () => ({ find: jest.fn().mockResolvedValue([]) }),
-            },
-          },
-        },
+        { provide: getRepositoryToken(Submission), useValue: submissions },
         {
           provide: JournalMembershipService,
-          useValue: {
-            filterUserIdsInJournal,
-            filterStaffUserIdsInJournal,
-            listUserIdsForJournal,
-          },
+          useValue: { ...memberships, forTransaction: () => memberships },
         },
       ],
     }).compile();
     service = moduleRef.get(StaffReleaseService);
   });
 
-  const paper = { id: 'paper-1', journalId: JOURNAL, sectionId: 'sec-1' };
+  const paper = {
+    id: 'paper-1',
+    journalId: JOURNAL,
+    sectionId: 'sec-1',
+    slug: 'paper-one',
+    title: 'Paper one',
+  };
 
   it('reroutes past an author-chief to an eligible manager', async () => {
     submissionsFind.mockResolvedValue([{ ...paper, authorId: 'chief-1' }]);
@@ -99,6 +113,20 @@ describe('StaffReleaseService', () => {
     expect(assignmentsSave).toHaveBeenCalledWith([
       expect.objectContaining({ sectionEditorId: 'manager-1' }),
     ]);
+    expect(
+      notificationsServiceMock.useValue.createManyIfAbsent,
+    ).toHaveBeenLastCalledWith(
+      [
+        {
+          userId: 'manager-1',
+          type: 'section_editor_assigned',
+          params: { submissionTitle: paper.title },
+          href: '/submissions/paper-one',
+          idempotencyKey: 'section_editor_assigned:replacement-1',
+        },
+      ],
+      expect.anything(),
+    );
   });
 
   it('removes section links and open-paper assignments, then reroutes to the chief', async () => {

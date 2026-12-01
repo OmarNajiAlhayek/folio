@@ -23,11 +23,10 @@ import { queryKeys } from '@/lib/query-keys';
 export function useUnreadNotificationCount(enabled = true) {
   return useQuery({
     queryKey: queryKeys.notificationsUnread,
-    queryFn: () => apiJson<{ count: number }>('/notifications/unread-count'),
+    queryFn: ({ signal }) =>
+      apiJson<{ count: number }>('/notifications/unread-count', { signal }),
     enabled,
     staleTime: 15_000,
-    // SSE (NotificationStreamSync) owns the live count; a focus refetch
-    // just repeats GET /notifications/unread-count on every tab switch.
     refetchOnWindowFocus: false,
   });
 }
@@ -38,11 +37,12 @@ export function useNotificationsList(
 ) {
   return useInfiniteQuery({
     queryKey: queryKeys.notifications(filter),
-    queryFn: ({ pageParam }) => {
+    queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({ filter, limit: '20' });
       if (pageParam) params.set('cursor', String(pageParam));
       return apiJson<NotificationListResponse>(
         `/notifications?${params.toString()}`,
+        { signal },
       );
     },
     initialPageParam: undefined as string | undefined,
@@ -73,9 +73,8 @@ export function useMarkNotificationRead() {
       }
     },
     onSettled: () => {
-      // Optimistic unread + list patches already ran; only refresh lists.
       void queryClient.invalidateQueries({
-        queryKey: ['notifications', 'list'],
+        queryKey: ['notifications'],
       });
     },
   });
@@ -101,7 +100,7 @@ export function useMarkAllNotificationsRead() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({
-        queryKey: ['notifications', 'list'],
+        queryKey: ['notifications'],
       });
     },
   });

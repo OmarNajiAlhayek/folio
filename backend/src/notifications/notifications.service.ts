@@ -1,6 +1,7 @@
 import { generateEntityId } from '@folio/shared';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isUUID } from 'class-validator';
 import {
   EntityManager,
   In,
@@ -41,26 +42,18 @@ export type NotificationListResult = {
 
 export type NotificationFilter = 'all' | 'unread' | 'read';
 
-/** `.returning('*')` on insert uses DB column names (`created_at`), not entity fields. */
-function notificationFromInsertRaw(raw: Record<string, unknown>): Notification {
-  const createdAtRaw = raw.createdAt ?? raw.created_at;
-  const readAtRaw = raw.readAt ?? raw.read_at;
-  return {
-    ...(raw as unknown as Notification),
-    createdAt:
-      createdAtRaw instanceof Date
-        ? createdAtRaw
-        : new Date(String(createdAtRaw)),
-    readAt:
-      readAtRaw == null
-        ? null
-        : readAtRaw instanceof Date
-          ? readAtRaw
-          : typeof readAtRaw === 'string' || typeof readAtRaw === 'number'
-            ? new Date(readAtRaw)
-            : null,
-  } as Notification;
-}
+type NotificationInsertRow = {
+  id: string;
+  user_id: string;
+  type: NotificationType;
+  title_key: string;
+  body_key: string;
+  params: Record<string, unknown>;
+  href: string;
+  idempotency_key: string;
+  read_at: Date | string | null;
+  created_at: Date | string;
+};
 
 @Injectable()
 export class NotificationsService {
@@ -151,8 +144,19 @@ export class NotificationsService {
       .orIgnore()
       .returning('*')
       .execute();
-    return ((result.raw as Record<string, unknown>[]) ?? []).map(
-      notificationFromInsertRaw,
+    return (result.raw as NotificationInsertRow[]).map((row) =>
+      repo.create({
+        id: row.id,
+        userId: row.user_id,
+        type: row.type,
+        titleKey: row.title_key,
+        bodyKey: row.body_key,
+        params: row.params,
+        href: row.href,
+        idempotencyKey: row.idempotency_key,
+        readAt: row.read_at === null ? null : new Date(row.read_at),
+        createdAt: new Date(row.created_at),
+      }),
     );
   }
 
@@ -176,7 +180,7 @@ export class NotificationsService {
       if (sep <= 0) return null;
       const createdAt = new Date(raw.slice(0, sep));
       const id = raw.slice(sep + 1);
-      if (Number.isNaN(createdAt.getTime()) || !id) return null;
+      if (Number.isNaN(createdAt.getTime()) || !isUUID(id)) return null;
       return { createdAt, id };
     } catch {
       return null;
@@ -215,8 +219,16 @@ export class NotificationsService {
       return { items: [], nextCursor: null };
     }
     if (decoded) {
+      // JavaScript Dates lose PostgreSQL's sub-millisecond timestamp precision.
+      // Resolve the boundary from the stored row, including for existing cursors.
+      const boundary = qb
+        .subQuery()
+        .select('boundary.created_at')
+        .from(Notification, 'boundary')
+        .where('boundary.id = :id AND boundary.user_id = :userId')
+        .getQuery();
       qb.andWhere(
-        '(n.created_at < :createdAt OR (n.created_at = :createdAt AND n.id < :id))',
+        `(n.created_at, n.id) < (COALESCE(${boundary}, CAST(:createdAt AS timestamptz)), :id)`,
         {
           createdAt: decoded.createdAt,
           id: decoded.id,
@@ -246,6 +258,11 @@ export class NotificationsService {
     userId: string,
     notificationId: string,
   ): Promise<NotificationDto> {
+    const result = await this.repo.update(
+      { id: notificationId, userId, readAt: IsNull() },
+      { readAt: new Date() },
+    );
+    if (result.affected) this.hub.emitReadChanged(userId);
     const row = await this.repo.findOne({
       where: { id: notificationId, userId },
     });
@@ -255,10 +272,6 @@ export class NotificationsService {
         code: 'NOT_FOUND',
       });
     }
-    if (!row.readAt) {
-      row.readAt = new Date();
-      await this.repo.save(row);
-    }
     return this.toDto(row);
   }
 
@@ -267,6 +280,7 @@ export class NotificationsService {
       { userId, readAt: IsNull() },
       { readAt: new Date() },
     );
+    if (result.affected) this.hub.emitReadChanged(userId);
     return { updated: result.affected ?? 0 };
   }
 }

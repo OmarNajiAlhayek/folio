@@ -87,6 +87,7 @@ describe('SubmissionFileService deletion ordering', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
 
     return { service, repoRemove, emQuery };

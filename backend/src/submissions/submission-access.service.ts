@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import {
@@ -230,24 +230,30 @@ export class SubmissionAccessService {
   async canRecordDecision(
     submission: Submission,
     user: RequestUser,
+    em?: EntityManager,
   ): Promise<boolean> {
     if (this.isSubmissionAuthorOrContributor(submission, user)) return false;
     if (!submission.journalId) return false;
+    const memberships = em
+      ? this.journalMemberships.forTransaction(em)
+      : this.journalMemberships;
     if (user.roleSlugs.includes(ROLE_SLUGS.EDITOR)) {
-      const chiefs = await this.journalMemberships.listJournalIdsForUser(
+      const chiefs = await memberships.listJournalIdsForUser(
         user.sub,
         ROLE_SLUGS.EDITOR,
       );
       if (chiefs.includes(submission.journalId)) return true;
     }
     if (user.roleSlugs.includes(ROLE_SLUGS.JOURNAL_MANAGER)) {
-      const managers = await this.journalMemberships.listJournalIdsForUser(
+      const managers = await memberships.listJournalIdsForUser(
         user.sub,
         ROLE_SLUGS.JOURNAL_MANAGER,
       );
       if (managers.includes(submission.journalId)) return true;
     }
-    const row = await this.sectionAssignmentsRepo.findOne({
+    const assignments =
+      em?.getRepository(SectionEditorAssignment) ?? this.sectionAssignmentsRepo;
+    const row = await assignments.findOne({
       where: { submissionId: submission.id, sectionEditorId: user.sub },
       select: ['id', 'canRecordDecision'],
     });

@@ -42,10 +42,17 @@ export function NotificationStreamSync() {
 
     const userId = meQuery.data.id;
     let cancelled = false;
+    const refreshInbox = () => {
+      const inbox = { queryKey: ['notifications'] };
+      void queryClient.cancelQueries(inbox).then(() => {
+        if (!cancelled) return queryClient.invalidateQueries(inbox);
+      });
+    };
 
     const showToast = (payload: NotificationSsePayload) => {
       if (
         payload.type !== 'editor_invitation_cancelled' &&
+        payload.type !== 'role_invitation_withdrawn' &&
         payload.href &&
         pathnameRef.current === payload.href
       ) {
@@ -78,30 +85,25 @@ export function NotificationStreamSync() {
       if (cancelled) return;
       esRef.current?.close();
       const es = openNotificationStream({
-        onConnected: (unreadCount) => {
+        onConnected: () => {
           backoffRef.current = 1000;
-          queryClient.setQueryData(queryKeys.notificationsUnread, {
-            count: unreadCount,
+          refreshInbox();
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.roleInvitations(userId),
           });
         },
+        onReadChanged: refreshInbox,
         onNotification: (payload) => {
           if (
             payload.type === 'role_invitation_created' ||
-            payload.type === 'editor_invitation_cancelled'
+            payload.type === 'editor_invitation_cancelled' ||
+            payload.type === 'role_invitation_withdrawn'
           ) {
             void queryClient.invalidateQueries({
               queryKey: queryKeys.roleInvitations(userId),
             });
           }
-          queryClient.setQueryData<{ count: number }>(
-            queryKeys.notificationsUnread,
-            (old) => ({ count: (old?.count ?? 0) + 1 }),
-          );
-          // Lists only — unread-count is already patched above. Invalidating
-          // `["notifications"]` used to refetch unread-count on every event.
-          void queryClient.invalidateQueries({
-            queryKey: ['notifications', 'list'],
-          });
+          refreshInbox();
           showToast(payload);
         },
         onError: () => {
