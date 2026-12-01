@@ -24,6 +24,7 @@ type AssignmentRow = {
   assignedAt?: string;
   responseDueAt?: string | null;
   reviewDueAt?: string | null;
+  editorInstructions?: string;
   assignedBy?: { id: string; displayName: string } | null;
   submission?: {
     id: string;
@@ -365,6 +366,23 @@ export default function AssignmentInvitePage() {
               </div>
             </dl>
           </section>
+
+          {assignment.editorInstructions?.trim() && (
+            <section
+              className="mt-6 rounded-xl border border-ink/10 bg-surface p-6 shadow-sm sm:p-8"
+              aria-labelledby="editor-instructions-heading"
+            >
+              <h2
+                id="editor-instructions-heading"
+                className="font-sans text-xs font-semibold uppercase tracking-wider text-ink/50"
+              >
+                {t('editorInstructions')}
+              </h2>
+              <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink/80">
+                {assignment.editorInstructions}
+              </p>
+            </section>
+          )}
 
           <div className="mt-8 flex flex-wrap gap-3">
             <Button

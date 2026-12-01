@@ -246,6 +246,19 @@ export class ReviewWorkflowService {
         code: 'VALIDATION_ERROR',
       });
     }
+    const responseDueAt = options?.responseDueAt
+      ? new Date(options.responseDueAt)
+      : null;
+    const reviewDueAt = options?.reviewDueAt
+      ? new Date(options.reviewDueAt)
+      : null;
+    if (responseDueAt && reviewDueAt && responseDueAt > reviewDueAt) {
+      throw new BadRequestException({
+        message:
+          'The response deadline must be on or before the review deadline.',
+        code: 'REVIEWER_DEADLINE_ORDER',
+      });
+    }
     const submissionId = submission.id;
     const reviewer = await this.usersRepo.findOne({
       where: { id: reviewerId },
@@ -310,12 +323,8 @@ export class ReviewWorkflowService {
           status: AssignmentStatus.INVITED,
           slug: assignmentSlug,
           assignedById: editor.sub,
-          responseDueAt: options?.responseDueAt
-            ? new Date(options.responseDueAt)
-            : null,
-          reviewDueAt: options?.reviewDueAt
-            ? new Date(options.reviewDueAt)
-            : null,
+          responseDueAt,
+          reviewDueAt,
           editorInstructions: options?.editorInstructions ?? '',
         });
         const saved = await assignmentRepo.save(row);

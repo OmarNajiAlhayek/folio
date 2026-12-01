@@ -205,6 +205,37 @@ describe('SubmissionsService.assignReviewer (outbox)', () => {
     expect(typeof manager.getRepository).toBe('function');
   });
 
+  it('rejects a response deadline after the review deadline before creating an assignment', async () => {
+    await expect(
+      service.assignReviewer('paper-one', reviewer.id, editorUser, undefined, {
+        responseDueAt: '2026-12-16',
+        reviewDueAt: '2026-12-15',
+      }),
+    ).rejects.toThrow(
+      'The response deadline must be on or before the review deadline.',
+    );
+    expect(assignmentsRepo.manager.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['2026-12-14', '2026-12-15'],
+    ['2026-12-15', '2026-12-15'],
+    ['2026-12-15', undefined],
+    [undefined, '2026-12-15'],
+  ])(
+    'allows response deadline %s and review deadline %s',
+    async (responseDueAt, reviewDueAt) => {
+      await service.assignReviewer(
+        'paper-one',
+        reviewer.id,
+        editorUser,
+        undefined,
+        { responseDueAt, reviewDueAt },
+      );
+      expect(assignmentsRepo.manager.transaction).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('checks for duplicates within the current round and counts completed reviews', async () => {
     mockSubmissionsRepoFindBySlug(
       submissionsRepo,

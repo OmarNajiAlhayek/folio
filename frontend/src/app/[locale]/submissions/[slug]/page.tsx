@@ -1239,6 +1239,13 @@ export default function SubmissionDetailPage() {
   if (hasManuscript) completedSteps++;
 
   const progressPercent = Math.round((completedSteps / totalSteps) * 100);
+  const today = new Date();
+  const responseDueDate = fromIsoDay(assignResponseDue);
+  const reviewDueDate = fromIsoDay(assignReviewDue);
+  const earliestReviewDate =
+    responseDueDate && assignResponseDue > toIsoDay(today)
+      ? responseDueDate
+      : today;
 
   return (
     <main className={mainShellCls}>
@@ -2442,11 +2449,12 @@ export default function SubmissionDetailPage() {
                         </label>
                         <DatePicker
                           size="sm"
-                          value={fromIsoDay(assignResponseDue)}
+                          value={responseDueDate}
                           onChange={(d) =>
                             setAssignResponseDue(d ? toIsoDay(d) : '')
                           }
-                          minDate={new Date()}
+                          minDate={today}
+                          maxDate={reviewDueDate}
                           disabled={busy}
                         />
                       </div>
@@ -2456,11 +2464,11 @@ export default function SubmissionDetailPage() {
                         </label>
                         <DatePicker
                           size="sm"
-                          value={fromIsoDay(assignReviewDue)}
+                          value={reviewDueDate}
                           onChange={(d) =>
                             setAssignReviewDue(d ? toIsoDay(d) : '')
                           }
-                          minDate={new Date()}
+                          minDate={earliestReviewDate}
                           disabled={busy}
                         />
                       </div>
