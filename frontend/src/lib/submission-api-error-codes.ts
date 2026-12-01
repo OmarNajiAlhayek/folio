@@ -23,6 +23,7 @@ export const SUBMISSION_API_ERROR_CODES = [
   'PRE_SUBMIT_BLOCKING_ISSUES',
   'REVIEWER_UNAVAILABLE',
   'REVIEWER_AT_CAPACITY',
+  'REVIEWER_DEADLINE_ORDER',
 ] as const;
 
 export type SubmissionApiErrorCode =

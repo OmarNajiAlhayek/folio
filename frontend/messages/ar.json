@@ -1049,6 +1049,7 @@
     "journalLoadFailed": "تعذّر تحميل قائمة المجلات. أعد تحميل الصفحة وحاول مجدداً.",
     "validationJournalRequired": "المجلة مطلوبة",
     "error_REVIEWER_UNAVAILABLE": "هذا المحكّم غير متاح حاليًا لتحكيمات جديدة.",
+    "error_REVIEWER_DEADLINE_ORDER": "يجب أن يكون الموعد النهائي للرد في يوم الموعد النهائي للمراجعة أو قبله.",
     "error_REVIEWER_AT_CAPACITY": "بلغ هذا المحكّم الحد الأقصى لعدد التحكيمات المتزامنة."
   },
   "ReviewerBrowser": {
@@ -1512,6 +1513,7 @@
     "acceptSuccess": "تم قبول الدعوة.",
     "declineSuccess": "تم رفض الدعوة.",
     "scheduleSection": "جدول المراجعة",
+    "editorInstructions": "تعليمات المحرّر",
     "responseDue": "الموعد النهائي للرد",
     "reviewDue": "الموعد النهائي للمراجعة",
     "reviewRound": "جولة التحكيم",

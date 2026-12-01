@@ -1049,6 +1049,7 @@
     "journalLoadFailed": "Could not load the list of journals. Reload the page and try again.",
     "validationJournalRequired": "Journal is required",
     "error_REVIEWER_UNAVAILABLE": "This reviewer is currently unavailable for new reviews.",
+    "error_REVIEWER_DEADLINE_ORDER": "The response deadline must be on or before the review deadline.",
     "error_REVIEWER_AT_CAPACITY": "This reviewer has reached their limit of concurrent reviews."
   },
   "ReviewerBrowser": {
@@ -1512,6 +1513,7 @@
     "acceptSuccess": "Invitation accepted.",
     "declineSuccess": "Invitation declined.",
     "scheduleSection": "Review schedule",
+    "editorInstructions": "Editor's instructions",
     "responseDue": "Response deadline",
     "reviewDue": "Review deadline",
     "reviewRound": "Review round",
