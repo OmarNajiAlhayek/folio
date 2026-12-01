@@ -4,7 +4,7 @@ import { SubmissionRoutingService } from './submission-routing.service';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import type { EntityManager } from 'typeorm';
+import { In, IsNull, Not, type EntityManager } from 'typeorm';
 import { SubmissionsService } from './submissions.service';
 import { SubmissionAccessService } from './submission-access.service';
 import { PublicationCatalogService } from './publication-catalog.service';
@@ -63,6 +63,7 @@ describe('SubmissionsService phase2 email (outbox)', () => {
     save: jest.Mock;
   };
   let usersRepo: { findOne: jest.Mock; find: jest.Mock };
+  let reviewsRepo: { find: jest.Mock; update: jest.Mock };
   let listEditorIds: jest.Mock;
 
   const editorUser: RequestUser = {
@@ -96,6 +97,10 @@ describe('SubmissionsService phase2 email (outbox)', () => {
       enqueue: jest.fn().mockResolvedValue(undefined),
       enqueueMany: jest.fn().mockResolvedValue(undefined),
     };
+    reviewsRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
     submissionsRepo = {
       findOne: jest.fn(),
       save: jest.fn(async (s: Submission) => s),
@@ -120,6 +125,7 @@ describe('SubmissionsService phase2 email (outbox)', () => {
                     find: usersRepo.find,
                   };
                 }
+                if (entity === Review) return reviewsRepo;
                 return {};
               }),
             } as unknown as EntityManager;
@@ -172,8 +178,11 @@ describe('SubmissionsService phase2 email (outbox)', () => {
             count: jest.fn().mockResolvedValue(1),
           },
         },
-        { provide: getRepositoryToken(ReviewAssignment), useValue: {} },
-        { provide: getRepositoryToken(Review), useValue: {} },
+        {
+          provide: getRepositoryToken(ReviewAssignment),
+          useValue: { find: jest.fn().mockResolvedValue([{ id: 'assignment-1' }]) },
+        },
+        { provide: getRepositoryToken(Review), useValue: reviewsRepo },
         { provide: getRepositoryToken(CopyeditAssignment), useValue: {} },
         { provide: getRepositoryToken(CopyeditNote), useValue: {} },
         { provide: getRepositoryToken(User), useValue: usersRepo },
@@ -332,6 +341,72 @@ describe('SubmissionsService phase2 email (outbox)', () => {
     expect(payload.messageForAuthor).toBe('Please revise the methods section.');
     expect(payload.revisionSeverity).toBe('major');
     expect(payload.revisionRound).toBe(1);
+  });
+
+  it('shares selected author-facing comments in the decision and author view', async () => {
+    const authorUser = { ...editorUser, sub: author.id, email: author.email };
+    await expect(service.listReviews('paper-one', authorUser)).resolves.toEqual([]);
+    expect(reviewsRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          assignmentId: In(['assignment-1']),
+          releasedToAuthorAt: Not(IsNull()),
+        },
+        select: ['id', 'commentsForAuthor', 'submittedAt'],
+      }),
+    );
+
+    const review = {
+      id: 'review-1',
+      commentsForAuthor: 'Clarify the sampling method.',
+      commentsToEditorOnly: 'Confidential assessment.',
+      submittedAt: new Date(),
+    };
+    reviewsRepo.find.mockResolvedValue([review]);
+    await service.updateStatus(
+      'paper-one',
+      editorUser,
+      SubmissionStatus.REVISIONS_REQUESTED,
+      'en',
+      'Please revise.',
+      { revisionSeverity: 'minor', releaseReviewIds: [review.id] },
+    );
+
+    expect(reviewsRepo.find).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          id: In([review.id]),
+          assignment: { submissionId: submission.id },
+          releasedToAuthorAt: IsNull(),
+        },
+      }),
+    );
+    expect(reviewsRepo.update).toHaveBeenCalledWith([review.id], {
+      releasedToAuthorAt: expect.any(Date),
+    });
+    expect(eventPublisher.enqueue.mock.calls[0][1]).toMatchObject({
+      messageForAuthor: 'Please revise.\n\nClarify the sampling method.',
+    });
+    await expect(service.listReviews('paper-one', authorUser)).resolves.toEqual([
+      {
+        id: review.id,
+        commentsForAuthor: review.commentsForAuthor,
+        submittedAt: review.submittedAt,
+      },
+    ]);
+  });
+
+  it('rejects selecting a review outside the submission without sending a decision', async () => {
+    await expect(
+      service.updateStatus('paper-one', editorUser, SubmissionStatus.ACCEPTED, 'en', undefined, {
+        releaseReviewIds: ['other-submission-review'],
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'INVALID_REVIEW_RELEASE_SELECTION' },
+    });
+    expect(reviewsRepo.update).not.toHaveBeenCalled();
+    expect(submissionsRepo.save).not.toHaveBeenCalled();
+    expect(eventPublisher.enqueue).not.toHaveBeenCalled();
   });
 
   it('requires a revision severity when requesting revisions', async () => {

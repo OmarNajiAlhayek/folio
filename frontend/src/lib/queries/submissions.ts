@@ -171,6 +171,7 @@ export type ReviewForEditor = {
   commentsToEditorOnly: string;
   recommendation: string;
   submittedAt: string;
+  releasedToAuthorAt: string | null;
   assignment?: {
     reviewer?: { displayName?: string; email?: string };
   };
@@ -224,10 +225,11 @@ export async function fetchSubmissionDetail(
   const s = await apiJson<SubmissionRecord>(`/submissions/${enc}`);
 
   const permissions = me.permissions ?? [];
-  const isEditorView =
-    permissions.includes(PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE) ||
-    permissions.includes(PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE);
   const isOwner = s.authorId === me.id;
+  const isEditorView =
+    !isOwner &&
+    (permissions.includes(PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE) ||
+      permissions.includes(PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE));
   const canListAssignments =
     isEditorView &&
     permissions.includes(PERMISSION_SLUGS.SUBMISSION_LIST_ASSIGNMENTS);

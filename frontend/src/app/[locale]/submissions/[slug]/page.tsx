@@ -421,6 +421,9 @@ export default function SubmissionDetailPage() {
   const me = detail?.me ?? null;
   const sub = detail?.sub ?? null;
   const editorReviews = detail?.editorReviews ?? [];
+  const shareableReviews = editorReviews.filter(
+    (review) => !review.releasedToAuthorAt && review.commentsForAuthor.trim(),
+  );
   const authorReviews = detail?.authorReviews ?? [];
   const reviewsError = detail?.reviewsLoadFailed
     ? t('reviewsLoadFailed')
@@ -461,6 +464,7 @@ export default function SubmissionDetailPage() {
     RevisionSeverity | ''
   >('');
   const [releaseFileIds, setReleaseFileIds] = useState<string[]>([]);
+  const [releaseReviewIds, setReleaseReviewIds] = useState<string[]>([]);
   const [authorResponseToReviewers, setAuthorResponseToReviewers] =
     useState('');
   const [busy, setBusy] = useState(false);
@@ -863,6 +867,7 @@ export default function SubmissionDetailPage() {
       messageForAuthor?: string;
       revisionSeverity?: RevisionSeverity;
       releaseReviewFileIds?: string[];
+      releaseReviewIds?: string[];
     } = { status: statusPick };
     const trimmedMessage = messageForAuthor.trim();
     if (isEditorDecisionStatus(statusPick) && trimmedMessage) {
@@ -873,6 +878,9 @@ export default function SubmissionDetailPage() {
     }
     if (isEditorDecisionStatus(statusPick) && releaseFileIds.length > 0) {
       body.releaseReviewFileIds = releaseFileIds;
+    }
+    if (isEditorDecisionStatus(statusPick) && releaseReviewIds.length > 0) {
+      body.releaseReviewIds = releaseReviewIds;
     }
     const parsed = safeParseResult(updateSubmissionStatusSchema, body);
     if (!parsed.ok) {
@@ -893,10 +901,22 @@ export default function SubmissionDetailPage() {
       setMessageForAuthor('');
       setRevisionSeverity('');
       setReleaseFileIds([]);
+      setReleaseReviewIds([]);
       invalidateDetail(slug);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'REVIEW_PACKAGE_INCOMPLETE') {
         toast.error(t('reviewPackageIncomplete'), { id: 'submission-status' });
+        return;
+      }
+      if (
+        err instanceof ApiError &&
+        err.code === 'INVALID_REVIEW_RELEASE_SELECTION'
+      ) {
+        setReleaseReviewIds([]);
+        invalidateDetail(slug);
+        toast.error(t('releaseReviewsSelectionInvalid'), {
+          id: 'submission-status',
+        });
         return;
       }
       if (err instanceof ApiError) {
@@ -1938,6 +1958,11 @@ export default function SubmissionDetailPage() {
                           <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink/80 font-sans">
                             {r.commentsForAuthor}
                           </p>
+                          {r.releasedToAuthorAt && (
+                            <p className="mt-2 text-xs text-ink/60">
+                              {t('reviewCommentsShared')}
+                            </p>
+                          )}
                         </div>
                         <div className="mt-4 border-t border-ink/10 dark:border-white/10 pt-4">
                           <h3 className="text-xs font-bold uppercase tracking-wider text-ink/40">
@@ -2380,6 +2405,46 @@ export default function SubmissionDetailPage() {
                         </ul>
                       </fieldset>
                     )}
+                  {isEditorDecisionStatus(statusPick) &&
+                    shareableReviews.length > 0 && (
+                    <fieldset className="space-y-2 rounded-lg border border-ink/10 p-3">
+                      <legend className="px-1 text-xs font-semibold text-ink">
+                        {t('releaseReviewsLabel')}
+                      </legend>
+                      <p className="text-xs text-ink/60">{t('releaseReviewsHint')}</p>
+                      <ul className="space-y-3">
+                        {shareableReviews.map((review) => {
+                          const name =
+                            review.assignment?.reviewer?.displayName?.trim() ||
+                            review.assignment?.reviewer?.email?.trim();
+                          return (
+                            <li key={review.id}>
+                              <label className="flex items-start gap-2 text-xs font-semibold text-ink">
+                                <input
+                                  type="checkbox"
+                                  checked={releaseReviewIds.includes(review.id)}
+                                  disabled={busy}
+                                  onChange={(event) =>
+                                    setReleaseReviewIds((ids) =>
+                                      event.target.checked
+                                        ? [...ids, review.id]
+                                        : ids.filter((id) => id !== review.id),
+                                    )
+                                  }
+                                />
+                                {name
+                                  ? t('reviewFrom', { name })
+                                  : t('reviewReviewerUnknown')}
+                              </label>
+                              <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs text-ink/75">
+                                {review.commentsForAuthor}
+                              </p>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </fieldset>
+                  )}
                   {isEditorDecisionStatus(statusPick) && (
                     <div className="space-y-1.5">
                       <label
