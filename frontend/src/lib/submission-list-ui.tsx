@@ -333,10 +333,8 @@ function AssignmentQueueRowInner({
   tAssign,
   tSub,
   ctaLabelKey,
-  showRowCta,
 }: Omit<AssignmentQueueRowProps, 'slug'> & {
-  showRowCta: boolean;
-  ctaLabelKey: 'openReview' | 'respondToInvite';
+  ctaLabelKey?: 'openReview' | 'respondToInvite' | 'viewSubmittedReview';
 }) {
   const assignLabel = assignmentStatusLabel(assignmentStatus, tAssign);
   const subLabel = submissionStatus.trim()
@@ -345,10 +343,6 @@ function AssignmentQueueRowInner({
   const dateStr = assignedAt
     ? formatSubmissionUpdatedAt(assignedAt, locale)
     : '';
-  const ctaText =
-    ctaLabelKey === 'respondToInvite'
-      ? tAssign('respondToInvite')
-      : tAssign('openReview');
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -386,9 +380,9 @@ function AssignmentQueueRowInner({
         ) : (
           <span />
         )}
-        {showRowCta ? (
+        {ctaLabelKey ? (
           <span className="inline-flex items-center gap-1 font-semibold text-accent opacity-80 transition group-hover:opacity-100 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 select-none">
-            <span className="text-xs tracking-wide">{ctaText}</span>
+            <span className="text-xs tracking-wide">{tAssign(ctaLabelKey)}</span>
             <ArrowRight className="size-3.5 rtl:rotate-180" aria-hidden />
           </span>
         ) : (
@@ -399,10 +393,17 @@ function AssignmentQueueRowInner({
   );
 }
 
-function assignmentRowLinkPart(status: string): 'invite' | 'review' | null {
-  if (status === 'invited') return 'invite';
-  if (status === 'accepted') return 'review';
-  return null;
+function assignmentRowAction(status: string) {
+  switch (status) {
+    case 'invited':
+      return { part: 'invite', label: 'respondToInvite' } as const;
+    case 'accepted':
+      return { part: 'review', label: 'openReview' } as const;
+    case 'completed':
+      return { part: 'review', label: 'viewSubmittedReview' } as const;
+    default:
+      return null;
+  }
 }
 
 export function AssignmentQueueRow({
@@ -416,10 +417,10 @@ export function AssignmentQueueRow({
   tAssign,
   tSub,
 }: AssignmentQueueRowProps) {
-  const part = assignmentRowLinkPart(assignmentStatus);
+  const action = assignmentRowAction(assignmentStatus);
   const rowHref =
-    slug?.trim() && part
-      ? `/assignments/${encodeURIComponent(slug.trim())}/${part}`
+    slug?.trim() && action
+      ? `/assignments/${encodeURIComponent(slug.trim())}/${action.part}`
       : null;
   const inner = (
     <AssignmentQueueRowInner
@@ -431,8 +432,7 @@ export function AssignmentQueueRow({
       locale={locale}
       tAssign={tAssign}
       tSub={tSub}
-      showRowCta={Boolean(rowHref)}
-      ctaLabelKey={part === 'invite' ? 'respondToInvite' : 'openReview'}
+      ctaLabelKey={rowHref ? action?.label : undefined}
     />
   );
 
