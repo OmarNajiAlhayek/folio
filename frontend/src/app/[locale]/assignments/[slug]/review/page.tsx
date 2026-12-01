@@ -8,11 +8,11 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Link, usePathname, useRouter } from '@/i18n/navigation';
 import { useParams } from 'next/navigation';
-import { apiBlob, apiFetch, apiJson, apiUpload, ApiError } from '@/lib/api';
+import { apiBlob, apiJson, apiUpload, ApiError } from '@/lib/api';
 import { FileDropZone } from '@/components/ui/file-drop-zone';
 import { ACCEPT_MANUSCRIPT } from '@/lib/upload-accept';
 import { redirectToLogin } from '@/lib/auth-redirect';
@@ -82,6 +82,9 @@ type AssignmentRow = {
     id: string;
     recommendation: string;
     submittedAt: string;
+    commentsForAuthor: string;
+    commentsToEditorOnly: string;
+    files: Pick<ReviewFileRow, 'id' | 'originalName'>[];
   } | null;
   discussions?: DiscussionRow[];
   submission?: {
@@ -152,6 +155,7 @@ function ReviewSkeleton() {
 
 export default function ReviewFormPage() {
   const t = useTranslations('AssignmentsReview');
+  const locale = useLocale();
   const tv = useTranslations('Validation');
   const tCommon = useTranslations('Common');
   const tSub = useTranslations('Submissions');
@@ -175,7 +179,7 @@ export default function ReviewFormPage() {
   const [contextError, setContextError] = useState<string | null>(null);
   const [assignment, setAssignment] = useState<AssignmentRow | null>(null);
   const [contextMissing, setContextMissing] = useState<
-    'notFound' | 'invited' | 'completed' | 'notOpen' | null
+    'notFound' | 'invited' | 'notOpen' | null
   >(null);
   const [contextErrorCause, setContextErrorCause] = useState<unknown>(null);
   const { resolve: resolveApiError } = useApiErrorMessages();
@@ -216,15 +220,11 @@ export default function ReviewFormPage() {
         setContextMissing('invited');
         return;
       }
-      setDiscussions(row.discussions ?? []);
-      if (row.status === 'completed') {
-        setContextMissing('completed');
-        return;
-      }
-      if (row.status !== 'accepted') {
+      if (row.status !== 'accepted' && row.status !== 'completed') {
         setContextMissing('notOpen');
         return;
       }
+      setDiscussions(row.discussions ?? []);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         redirectToLogin(router, pathname);
@@ -449,7 +449,9 @@ export default function ReviewFormPage() {
 
   const commentsOptional = recommendation === 'accept';
 
-  async function downloadReviewFile(file: ReviewFileRow) {
+  async function downloadReviewFile(
+    file: Pick<ReviewFileRow, 'id' | 'originalName'>,
+  ) {
     const subSlug = sub?.slug;
     if (!subSlug) return;
     try {
@@ -469,6 +471,7 @@ export default function ReviewFormPage() {
 
   const showForm =
     assignment && assignment.status === 'accepted' && !contextMissing;
+  const submittedReview = assignment?.review;
 
   const discussionSection = (
     <section
@@ -713,60 +716,101 @@ export default function ReviewFormPage() {
           </div>
         )}
 
-      {/* Completion section */}
       {!pageLoading &&
         !contextError &&
-        contextMissing === 'completed' &&
-        assignment && (
-          <div className="mt-8 rounded-xl border border-green-200 bg-green-50 p-8 shadow-sm">
-            <p className="font-sans text-xs font-semibold uppercase tracking-wider text-green-700">
-              {t('eyebrow')}
-            </p>
-            <h1 className="mt-2 font-serif text-2xl font-semibold text-green-900">
-              {t('completedHeading')}
-            </h1>
-            <p className="mt-1 font-serif text-lg text-ink/80">
-              {sub?.title ?? tAssignments('submissionFallback')}
-            </p>
-            {assignment.review && (
-              <dl className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="rounded-lg bg-white/60 px-4 py-3">
-                  <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
-                    {t('completedRecommendation')}
-                  </dt>
-                  <dd className="mt-1 text-sm font-medium text-ink">
-                    {recLabel(
-                      assignment.review.recommendation as Rec | 'revisions',
-                    ) ?? assignment.review.recommendation}
-                  </dd>
-                </div>
-                <div className="rounded-lg bg-white/60 px-4 py-3">
-                  <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
-                    {t('completedAt')}
-                  </dt>
-                  <dd className="mt-1 text-sm font-medium text-ink">
-                    {new Date(assignment.review.submittedAt).toLocaleDateString(
-                      undefined,
-                      {
-                        year: 'numeric',
-                        month: 'long',
-                        day: 'numeric',
-                      },
-                    )}
-                  </dd>
-                </div>
-              </dl>
+        assignment?.status === 'completed' && (
+          <section className="mt-8 rounded-xl border border-ink/10 bg-surface p-5 shadow-sm sm:p-8">
+            <header>
+              <span className="inline-flex rounded-full bg-green-500/10 px-2.5 py-0.5 text-xs font-semibold text-green-800 dark:text-green-300">
+                {t('completedHeading')}
+              </span>
+              <h1
+                className="mt-3 font-serif text-2xl font-semibold text-ink"
+                dir="auto"
+              >
+                {sub?.title ?? tAssignments('submissionFallback')}
+              </h1>
+              <p className="mt-1 text-sm text-ink/65">
+                {t('reviewRoundBadge', { round: (assignment.round ?? 0) + 1 })}
+              </p>
+            </header>
+            {submittedReview && (
+              <>
+                <dl className="mt-6 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg bg-paper px-4 py-3">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+                      {t('completedRecommendation')}
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium text-ink">
+                      {recLabel(
+                        submittedReview.recommendation as Rec | 'revisions',
+                      ) ?? submittedReview.recommendation}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-paper px-4 py-3">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+                      {t('completedAt')}
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium text-ink">
+                      <time dateTime={submittedReview.submittedAt}>
+                        {new Date(
+                          submittedReview.submittedAt,
+                        ).toLocaleDateString(locale, { dateStyle: 'long' })}
+                      </time>
+                    </dd>
+                  </div>
+                </dl>
+                {(['commentsForAuthor', 'commentsToEditorOnly'] as const).map(
+                  (field) => (
+                    <div key={field} className="mt-6 border-t border-ink/10 pt-5">
+                      <h2 className="text-sm font-semibold text-ink">
+                        {t(field)}
+                      </h2>
+                      {submittedReview[field]?.trim() ? (
+                        <p
+                          dir="auto"
+                          className="mt-2 whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-ink"
+                        >
+                          {submittedReview[field]}
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-sm text-ink/60">
+                          {t('completedNoComments')}
+                        </p>
+                      )}
+                    </div>
+                  ),
+                )}
+                {sub?.slug && (submittedReview.files?.length ?? 0) > 0 && (
+                  <div className="mt-6 border-t border-ink/10 pt-5">
+                    <h2 className="text-sm font-semibold text-ink">
+                      {t('completedAttachments')}
+                    </h2>
+                    <ul className="mt-3 space-y-2">
+                      {submittedReview.files.map((file) => (
+                        <li key={file.id}>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => void downloadReviewFile(file)}
+                            className="h-auto max-w-full justify-start gap-2 whitespace-normal text-start"
+                          >
+                            <Paperclip className="size-4 shrink-0" aria-hidden />
+                            <span dir="auto" className="min-w-0 wrap-break-word">
+                              {file.originalName}
+                            </span>
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
             )}
-            <Link
-              href="/assignments"
-              className="mt-8 inline-block text-sm font-medium text-accent hover:underline"
-            >
-              {t('backToAssignments')}
-            </Link>
-          </div>
+          </section>
         )}
 
-      {!pageLoading && !contextError && contextMissing === 'completed' && (
+      {!pageLoading && !contextError && assignment?.status === 'completed' && (
         <div className="mt-6">{discussionSection}</div>
       )}
 

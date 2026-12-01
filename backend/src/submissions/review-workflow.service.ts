@@ -594,13 +594,6 @@ export class ReviewWorkflowService {
     if (sub) {
       payload.submission = submissionToViewerJson(sub, 'reviewer');
     }
-    if (a.review) {
-      payload.review = {
-        id: a.review.id,
-        recommendation: a.review.recommendation,
-        submittedAt: a.review.submittedAt,
-      };
-    }
     if (a.discussions) {
       payload.discussions = a.discussions.map((d) => ({
         id: d.id,
@@ -660,7 +653,25 @@ export class ReviewWorkflowService {
         code: 'FORBIDDEN',
       });
     }
-    return this.assignmentToReviewerListJson(assignment);
+    const payload = this.assignmentToReviewerListJson(assignment);
+    const { review, submission } = assignment;
+    if (review) {
+      payload.review = {
+        id: review.id,
+        recommendation: review.recommendation,
+        submittedAt: review.submittedAt,
+        commentsForAuthor: review.commentsForAuthor,
+        commentsToEditorOnly: review.commentsToEditorOnly,
+        files: (submission?.files ?? [])
+          .filter(
+            (file) =>
+              file.kind === 'review_response' &&
+              file.reviewAssignmentId === assignment.id,
+          )
+          .map(({ id, originalName }) => ({ id, originalName })),
+      };
+    }
+    return payload;
   }
 
   async listReviews(
