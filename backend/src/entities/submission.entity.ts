@@ -25,6 +25,7 @@ import type { ConstructorContent } from '../submissions/constructor-content.type
 import type { ReviewManuscriptPresentation } from '../submissions/review-manuscript-presentation.types';
 import type { PreSubmitAnalysisData } from '../submissions/pre-submit-analysis.types';
 import type { RevisionSeverity } from '../submissions/submission-workflow.constants';
+import type { ReviewRoundHistory } from '../submissions/review-round-history';
 
 @Entity('submissions')
 @Index('ix_submissions_status_updated_at', ['status', 'updatedAt'])
@@ -232,6 +233,13 @@ export class Submission extends BaseEntity {
    */
   @Column({ name: 'revision_round', type: 'int', default: 0 })
   revisionRound: number;
+
+  @Column({
+    name: 'review_round_history',
+    type: 'jsonb',
+    default: () => "'[]'::jsonb",
+  })
+  reviewRoundHistory: ReviewRoundHistory[];
 
   /** Author's reply to reviewer/editor feedback, set on resubmission after revisions_requested. */
   @Column({

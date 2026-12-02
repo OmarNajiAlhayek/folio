@@ -110,7 +110,10 @@ describe('SubmissionsService phase2 email (outbox)', () => {
             const mockEm = {
               getRepository: jest.fn((entity: unknown) => {
                 if (entity === Submission) {
-                  return withStatusClaimSupport({ save: submissionsRepo.save });
+                  return withStatusClaimSupport({
+                    save: submissionsRepo.save,
+                    findOneOrFail: jest.fn(async () => submission),
+                  });
                 }
                 if (entity === SubmissionFile) {
                   return {
@@ -180,7 +183,9 @@ describe('SubmissionsService phase2 email (outbox)', () => {
         },
         {
           provide: getRepositoryToken(ReviewAssignment),
-          useValue: { find: jest.fn().mockResolvedValue([{ id: 'assignment-1' }]) },
+          useValue: {
+            find: jest.fn().mockResolvedValue([{ id: 'assignment-1' }]),
+          },
         },
         { provide: getRepositoryToken(Review), useValue: reviewsRepo },
         { provide: getRepositoryToken(CopyeditAssignment), useValue: {} },
@@ -265,9 +270,11 @@ describe('SubmissionsService phase2 email (outbox)', () => {
     // fields too or a decision in one test leaks into the next.
     submission.revisionSeverity = null;
     submission.revisionRound = 0;
+    submission.reviewRoundHistory = [];
     jest
       .spyOn(files, 'assertHasReviewManuscriptPackage')
       .mockResolvedValue(undefined);
+    jest.spyOn(files, 'captureReviewPackage').mockResolvedValue(undefined);
     jest
       .spyOn(
         lifecycle as unknown as { assertReadyForSubmit: () => Promise<void> },
@@ -345,14 +352,16 @@ describe('SubmissionsService phase2 email (outbox)', () => {
 
   it('shares selected author-facing comments in the decision and author view', async () => {
     const authorUser = { ...editorUser, sub: author.id, email: author.email };
-    await expect(service.listReviews('paper-one', authorUser)).resolves.toEqual([]);
+    await expect(service.listReviews('paper-one', authorUser)).resolves.toEqual(
+      [],
+    );
     expect(reviewsRepo.find).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           assignmentId: In(['assignment-1']),
           releasedToAuthorAt: Not(IsNull()),
         },
-        select: ['id', 'commentsForAuthor', 'submittedAt'],
+        select: ['id', 'assignmentId', 'commentsForAuthor', 'submittedAt'],
       }),
     );
 
@@ -376,7 +385,7 @@ describe('SubmissionsService phase2 email (outbox)', () => {
       expect.objectContaining({
         where: {
           id: In([review.id]),
-          assignment: { submissionId: submission.id },
+          assignment: { submissionId: submission.id, round: 0 },
           releasedToAuthorAt: IsNull(),
         },
       }),
@@ -387,20 +396,30 @@ describe('SubmissionsService phase2 email (outbox)', () => {
     expect(eventPublisher.enqueue.mock.calls[0][1]).toMatchObject({
       messageForAuthor: 'Please revise.\n\nClarify the sampling method.',
     });
-    await expect(service.listReviews('paper-one', authorUser)).resolves.toEqual([
-      {
-        id: review.id,
-        commentsForAuthor: review.commentsForAuthor,
-        submittedAt: review.submittedAt,
-      },
-    ]);
+    await expect(service.listReviews('paper-one', authorUser)).resolves.toEqual(
+      [
+        {
+          id: review.id,
+          round: 0,
+          commentsForAuthor: review.commentsForAuthor,
+          submittedAt: review.submittedAt,
+        },
+      ],
+    );
   });
 
   it('rejects selecting a review outside the submission without sending a decision', async () => {
     await expect(
-      service.updateStatus('paper-one', editorUser, SubmissionStatus.ACCEPTED, 'en', undefined, {
-        releaseReviewIds: ['other-submission-review'],
-      }),
+      service.updateStatus(
+        'paper-one',
+        editorUser,
+        SubmissionStatus.ACCEPTED,
+        'en',
+        undefined,
+        {
+          releaseReviewIds: ['other-submission-review'],
+        },
+      ),
     ).rejects.toMatchObject({
       response: { code: 'INVALID_REVIEW_RELEASE_SELECTION' },
     });

@@ -108,6 +108,7 @@ describe('SubmissionsService under_review author email', () => {
                 }
                 if (entity === Submission) {
                   return {
+                    findOneOrFail: jest.fn(async () => ({ ...submission })),
                     save: jest.fn(async (row: Submission) => row),
                   };
                 }
@@ -244,9 +245,7 @@ describe('SubmissionsService under_review author email', () => {
 
     service = moduleRef.get(SubmissionsService);
     files = moduleRef.get(SubmissionFileService);
-    jest
-      .spyOn(files, 'assertHasReviewManuscriptPackage')
-      .mockResolvedValue(undefined);
+    jest.spyOn(files, 'captureReviewPackage').mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -274,6 +273,7 @@ describe('SubmissionsService under_review author email', () => {
   });
 
   it('does not enqueue submission.under_review when submission already under_review', async () => {
+    submission.status = SubmissionStatus.UNDER_REVIEW;
     assignmentsRepo.findOne.mockResolvedValue({
       ...assignment,
       status: AssignmentStatus.INVITED,

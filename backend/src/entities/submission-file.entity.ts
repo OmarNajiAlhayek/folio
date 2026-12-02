@@ -11,6 +11,8 @@ import { SubmissionFileStage } from './submission-file-stage.enum';
 import { ReviewAssignment } from './review-assignment.entity';
 import { User } from './user.entity';
 
+export const REVIEW_PACKAGE_SNAPSHOT_KIND = 'review_package_snapshot';
+
 @Entity('submission_files')
 export class SubmissionFile extends BaseEntity {
   @Column({ name: 'submission_id' })
@@ -34,6 +36,10 @@ export class SubmissionFile extends BaseEntity {
 
   @Column({ default: 'manuscript' })
   kind: string;
+
+  /** Immutable review-package copy. Null for editable workflow files. */
+  @Column({ name: 'review_package_round', type: 'int', nullable: true })
+  reviewPackageRound: number | null;
 
   @Column({
     name: 'file_stage',

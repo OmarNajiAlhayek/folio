@@ -109,6 +109,13 @@ describe('SubmissionsService.assignReviewer (outbox)', () => {
     return {
       getRepository: jest.fn((entity: unknown) => {
         if (entity === ReviewAssignment) return assignmentRepo;
+        if (entity === Submission) {
+          return {
+            findOneOrFail: jest.fn(async () =>
+              submissionsRepo.findOne?.({ where: { slug: submission.slug } }),
+            ),
+          };
+        }
         if (entity === User) return userRepoTx;
         throw new Error('unexpected entity in mock');
       }),

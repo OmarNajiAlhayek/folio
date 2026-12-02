@@ -1,7 +1,14 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useRef, useState, useId } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useId,
+} from 'react';
 import {
   FileText,
   Image as ImageIcon,
@@ -10,7 +17,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { Link, usePathname, useRouter } from '@/i18n/navigation';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useJournalOptions } from '@/lib/queries/journals';
 import { apiBlob, apiJson, apiUpload, ApiError } from '@/lib/api';
 import {
@@ -23,7 +30,12 @@ import { ReviewConsensusPanel } from '@/components/ReviewConsensusPanel';
 import { SectionAssignmentPanel } from '@/components/section-assignment-panel';
 import { SubmissionStatusTimeline } from '@/components/submission-status-timeline';
 import { EditorAssignmentDiscussion } from '@/components/EditorAssignmentDiscussion';
-import { WorkflowDiscussions } from '@/components/WorkflowDiscussions';
+import {
+  WorkflowDiscussions,
+  ReviewRoundDiscussions,
+} from '@/components/WorkflowDiscussions';
+import { ReviewRounds } from '@/components/submissions/ReviewRounds';
+import { getReviewRoundHistory, parseReviewRound } from '@/lib/review-rounds';
 import { Spinner } from '@/components/ui/spinner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SkeletonLoadingStatus } from '@/components/ui/skeleton-loading-status';
@@ -395,7 +407,17 @@ function SubmissionDetailSkeleton() {
 }
 
 export default function SubmissionDetailPage() {
+  return (
+    <Suspense fallback={<SubmissionDetailSkeleton />}>
+      <SubmissionDetail />
+    </Suspense>
+  );
+}
+
+function SubmissionDetail() {
   const t = useTranslations('SubmissionDetail');
+  const tRound = useTranslations('ReviewRounds');
+  const searchParams = useSearchParams();
   const tManuscript = useTranslations('ConstructorManuscript');
   const tWf = useTranslations('SubmissionWorkflow');
   const tSub = useTranslations('Submissions');
@@ -421,15 +443,63 @@ export default function SubmissionDetailPage() {
   const detail = detailQuery.data;
   const me = detail?.me ?? null;
   const sub = detail?.sub ?? null;
-  const editorReviews = detail?.editorReviews ?? [];
-  const shareableReviews = editorReviews.filter(
-    (review) => !review.releasedToAuthorAt && review.commentsForAuthor.trim(),
-  );
-  const authorReviews = detail?.authorReviews ?? [];
   const reviewsError = detail?.reviewsLoadFailed
     ? t('reviewsLoadFailed')
     : null;
-  const editorAssignmentRows = detail?.editorAssignmentRows ?? [];
+  const activeRound = sub?.revisionRound ?? 0;
+  const roundHistory = getReviewRoundHistory(sub);
+  const allAssignments = detail?.editorAssignmentRows ?? [];
+  const assignmentRounds = new Map(
+    allAssignments.map((a) => [a.id, a.round ?? 0]),
+  );
+  const reviewRoundFiles = sub?.reviewRoundFiles ?? [];
+  const allReviews = detail?.editorReviews ?? [];
+  const visibleAuthorReviews = detail?.authorReviews ?? [];
+  const feedbackFiles = (sub?.files ?? []).filter(
+    (file) => file.kind === 'review_response',
+  );
+  const roundNumbers = Array.from(
+    { length: activeRound + 1 },
+    (_, index) => activeRound - index,
+  );
+  const requestedRound = parseReviewRound(searchParams.get('reviewRound'));
+  const selectedRound =
+    requestedRound !== null && requestedRound <= activeRound
+      ? requestedRound
+      : activeRound;
+  const isActiveRound = selectedRound === activeRound;
+  const editorAssignmentRows = allAssignments.filter(
+    (a) => (a.round ?? 0) === selectedRound,
+  );
+  const editorReviews = allReviews.filter(
+    (review) =>
+      (review.assignment?.round ??
+        assignmentRounds.get(review.assignmentId) ??
+        0) === selectedRound,
+  );
+  const authorReviews = visibleAuthorReviews.filter(
+    (review) => (review.round ?? 0) === selectedRound,
+  );
+  const shareableReviews = editorReviews.filter(
+    (review) => !review.releasedToAuthorAt && review.commentsForAuthor.trim(),
+  );
+  const reviewerResponseFiles = feedbackFiles.filter(
+    (file) =>
+      (file.round ??
+        assignmentRounds.get(file.reviewAssignmentId ?? '') ??
+        0) === selectedRound,
+  );
+  const roundFiles = reviewRoundFiles.filter(
+    (file) => file.round === selectedRound,
+  );
+  const selectedHistory = roundHistory.get(selectedRound);
+
+  function selectReviewRound(round: number) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('reviewRound', String(round + 1));
+    if (url.hash.startsWith('#discussion-')) url.hash = '';
+    window.history.pushState(null, '', url);
+  }
   const assignmentReminders = detail?.assignmentReminders ?? {};
   const reminderLoadFailedByAssignment =
     detail?.reminderLoadFailedByAssignment ?? {};
@@ -460,6 +530,9 @@ export default function SubmissionDetailPage() {
   const [assignReviewDue, setAssignReviewDue] = useState('');
   const [assignEditorInstructions, setAssignEditorInstructions] = useState('');
   const [statusPick, setStatusPick] = useState('');
+  const [decisionConfirmationRound, setDecisionConfirmationRound] = useState<
+    number | null
+  >(null);
   const [messageForAuthor, setMessageForAuthor] = useState('');
   const [revisionSeverity, setRevisionSeverity] = useState<
     RevisionSeverity | ''
@@ -489,6 +562,18 @@ export default function SubmissionDetailPage() {
   useEffect(() => {
     if (serverStatus) setStatusPick(String(serverStatus));
   }, [serverStatus]);
+
+  useEffect(() => {
+    setDecisionConfirmationRound(null);
+    setMessageForAuthor('');
+    setRevisionSeverity('');
+    setReleaseFileIds([]);
+    setReleaseReviewIds([]);
+    setReviewerPick('');
+    setAssignResponseDue('');
+    setAssignReviewDue('');
+    setAssignEditorInstructions('');
+  }, [activeRound]);
 
   const toastedReviewsRef = useRef(false);
   useEffect(() => {
@@ -802,7 +887,7 @@ export default function SubmissionDetailPage() {
   }
 
   async function assignReviewer() {
-    if (!sub) return;
+    if (!sub || !isActiveRound) return;
     const parsed = safeParseResult(assignReviewerSchema, {
       reviewerId: reviewerPick.trim(),
     });
@@ -815,7 +900,10 @@ export default function SubmissionDetailPage() {
     setBusy(true);
     setValidationError(null);
     try {
-      const body: Record<string, string> = { ...parsed.data };
+      const body: Record<string, string | number> = {
+        ...parsed.data,
+        expectedRound: selectedRound,
+      };
       if (assignResponseDue) body.responseDueAt = assignResponseDue;
       if (assignReviewDue) body.reviewDueAt = assignReviewDue;
       if (assignEditorInstructions.trim())
@@ -839,6 +927,11 @@ export default function SubmissionDetailPage() {
       // A refused invitation (unavailable, at capacity) means the directory
       // the editor chose from was stale; refresh it so the card says why.
       void invalidateReviewerDirectory(slug);
+      if (err instanceof ApiError && err.code === 'REVIEW_ROUND_CONFLICT') {
+        invalidateDetail(slug);
+        toast.error(tRound('stale'), { id: 'submission-assign' });
+        return;
+      }
       showApiError(err, t('assignFailed'), { id: 'submission-assign' });
     } finally {
       setBusy(false);
@@ -861,15 +954,23 @@ export default function SubmissionDetailPage() {
     }
   }
 
-  async function updateStatus() {
-    if (!sub) return;
+  async function updateStatus(expectedRound: number) {
+    if (
+      !sub ||
+      !isActiveRound ||
+      expectedRound !== activeRound ||
+      statusPick === sub.status
+    )
+      return;
     const body: {
       status: string;
+      expectedRound: number;
+      expectedStatus: string;
       messageForAuthor?: string;
       revisionSeverity?: RevisionSeverity;
       releaseReviewFileIds?: string[];
       releaseReviewIds?: string[];
-    } = { status: statusPick };
+    } = { status: statusPick, expectedRound, expectedStatus: sub.status };
     const trimmedMessage = messageForAuthor.trim();
     if (isEditorDecisionStatus(statusPick) && trimmedMessage) {
       body.messageForAuthor = trimmedMessage;
@@ -903,8 +1004,19 @@ export default function SubmissionDetailPage() {
       setRevisionSeverity('');
       setReleaseFileIds([]);
       setReleaseReviewIds([]);
+      if (statusPick === 'revisions_requested')
+        selectReviewRound(expectedRound + 1);
       invalidateDetail(slug);
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        (err.code === 'REVIEW_ROUND_CONFLICT' ||
+          err.code === 'SUBMISSION_STATUS_CONFLICT')
+      ) {
+        invalidateDetail(slug);
+        toast.error(tRound('stale'), { id: 'submission-status' });
+        return;
+      }
       if (err instanceof ApiError && err.code === 'REVIEW_PACKAGE_INCOMPLETE') {
         toast.error(t('reviewPackageIncomplete'), { id: 'submission-status' });
         return;
@@ -1108,10 +1220,14 @@ export default function SubmissionDetailPage() {
   );
   const showReviewConfiguration =
     canConfigureReview && canConfigureReviewForStatus;
-  const allowReviewPackageEdits = showReviewConfiguration;
+  const allowReviewPackageEdits =
+    showReviewConfiguration &&
+    isActiveRound &&
+    !reviewRoundFiles.some((file) => file.round === activeRound);
   const showFileWorkflowStage = allowReviewPackageEdits;
   const isPublishedSubmission = sub.status === 'published';
   const canAssignReviewer =
+    isActiveRound &&
     isEditorView &&
     me.permissions.includes(PERMISSION_SLUGS.SUBMISSION_ASSIGN_REVIEWER) &&
     canConfigureReviewForStatus;
@@ -1163,15 +1279,12 @@ export default function SubmissionDetailPage() {
     aiUsageStatement: metadataFormInitial.aiUsageStatement,
   };
   const files = sub.files ?? [];
-  /**
-   * Reviewer-uploaded review files. The backend hides these from the author
-   * until released, so for an author viewer this list only ever contains files
-   * an editor has already shared.
-   */
-  const reviewerResponseFiles = files.filter(
-    (f) => f.kind === 'review_response',
-  );
   const authorFiles = files.filter((f) => f.kind !== 'review_response');
+  const workingReviewPackage =
+    isActiveRound && canConfigureReviewForStatus && roundFiles.length === 0;
+  const visibleRoundFiles = workingReviewPackage
+    ? authorFiles.filter((file) => file.fileStage === 'review')
+    : roundFiles;
   // Rows stored before severities existed have none; the report treats those as blocking.
   const docxViolations = sub.docxManuscriptViolations ?? [];
   /** Editors see who wrote each review file; the author sees `displayName`. */
@@ -1206,7 +1319,7 @@ export default function SubmissionDetailPage() {
     : undefined;
   const composeHref = `/submissions/${encodeURIComponent(sub.slug)}/compose`;
   const editableFileKinds = fileKindsForSubmissionDetail();
-  const showReadonlyFiles = !canEditManuscript && files.length > 0;
+  const showReadonlyFiles = !canEditManuscript && authorFiles.length > 0;
 
   const {
     preSubmitAnalysis,
@@ -1231,6 +1344,103 @@ export default function SubmissionDetailPage() {
   const contentPad = isEditorView ? 'p-6 sm:p-8' : 'p-6';
 
   const statuses = editorStatusOptions(sub.status);
+  const awaitingRevision = sub.status === 'revisions_requested';
+  const roundStatus = (round: number) => {
+    const decision = roundHistory.get(round)?.decision;
+    if (decision) {
+      return decision.kind === 'revisions_requested' &&
+        decision.revisionSeverity
+        ? tRound(
+            decision.revisionSeverity === 'major'
+              ? 'majorRequested'
+              : 'minorRequested',
+          )
+        : submissionStatusLabel(decision.kind, tSub);
+    }
+    if (round !== activeRound) return tRound('previous');
+    if (awaitingRevision) return tRound('awaitingRevision');
+    if (sub.status === 'under_review')
+      return submissionStatusLabel(sub.status, tSub);
+    if (sub.status === 'submitted') return tRound('ready');
+    return tRound('closed');
+  };
+  const formatRoundDate = (date: string) =>
+    new Date(date).toLocaleString(locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+  const assignmentReportIds = new Set(editorAssignmentRows.map(({ id }) => id));
+  const renderRoundReport = (
+    r: SubmissionDetailPayload['editorReviews'][number],
+  ) => {
+    const name =
+      r.assignment?.reviewer?.displayName?.trim() ||
+      r.assignment?.reviewer?.email?.trim();
+    const reviewerLine = name
+      ? t('reviewFrom', { name })
+      : t('reviewReviewerUnknown');
+    const submitted = new Date(r.submittedAt).toLocaleString(locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+    return (
+      <div className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/50 p-4 sm:p-5">
+        <p className="text-xs font-semibold uppercase tracking-wider text-ink/40">
+          {reviewerLine}
+        </p>
+        <p className="mt-1 text-xs text-ink/50">
+          {t('reviewSubmitted')}: {submitted}
+        </p>
+        <p className="mt-4 text-sm font-bold text-ink">
+          {t('reviewRecommendation')}:{' '}
+          <span className="text-accent">
+            {recommendationLabel(r.recommendation, tCommon)}
+          </span>
+        </p>
+        <div className="mt-4">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-ink/40">
+            {t('reviewForAuthor')}
+          </h3>
+          <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink/80 font-sans">
+            {r.commentsForAuthor}
+          </p>
+          {r.releasedToAuthorAt && (
+            <p className="mt-2 text-xs text-ink/60">
+              {t('reviewCommentsShared')}
+            </p>
+          )}
+        </div>
+        <div className="mt-4 border-t border-ink/10 dark:border-white/10 pt-4">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-ink/40">
+            {t('reviewForEditorOnly')}
+          </h3>
+          <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink/80 font-sans">
+            {r.commentsToEditorOnly?.trim()
+              ? r.commentsToEditorOnly
+              : t('reviewNoEditorComments')}
+          </p>
+        </div>
+      </div>
+    );
+  };
+  function renderRoundAttachments(attachments: FileRow[]) {
+    if (attachments.length === 0) return null;
+    return (
+      <ul className="divide-y divide-ink/10">
+        {attachments.map((file) => (
+          <SubmissionFileRow
+            key={file.id}
+            f={file}
+            showRemove={false}
+            busy={busy}
+            t={t}
+            tWf={tWf}
+            onDownload={(row) => void downloadSubmissionFile(row)}
+          />
+        ))}
+      </ul>
+    );
+  }
 
   const isAr = locale === 'ar';
   const journalOpt = journalOptions?.find((j) => j.id === sub.journalId);
@@ -1245,9 +1455,10 @@ export default function SubmissionDetailPage() {
       : sub.section.nameEn || sub.section.nameAr
     : null;
 
-  const statusLabel = sub.status === 'copyediting' && sub.productionStartedAt
-    ? t('workflowProduction')
-    : submissionStatusLabel(sub.status, tSub);
+  const statusLabel =
+    sub.status === 'copyediting' && sub.productionStartedAt
+      ? t('workflowProduction')
+      : submissionStatusLabel(sub.status, tSub);
   const tWfAny = tWf as unknown as (k: string) => string;
 
   // Checklist Calculations
@@ -1304,6 +1515,29 @@ export default function SubmissionDetailPage() {
         cancelLabel={tManuscript('cancel')}
         confirmLabel={tManuscript('clearConstructorConfirm')}
         onConfirm={() => void confirmClearConstructorDraft()}
+        confirmDisabled={busy}
+      />
+
+      <ConfirmDialog
+        open={
+          decisionConfirmationRound === selectedRound &&
+          isActiveRound &&
+          canConfigureReviewForStatus &&
+          isEditorDecisionStatus(statusPick)
+        }
+        onOpenChange={(open) => {
+          if (!open) setDecisionConfirmationRound(null);
+        }}
+        title={tRound('confirmTitle', { round: selectedRound + 1 })}
+        description={tRound('confirmDescription', {
+          decision: submissionStatusLabel(statusPick, tSub),
+        })}
+        cancelLabel={tManuscript('cancel')}
+        confirmLabel={tRound('recordDecision')}
+        onConfirm={() => {
+          if (decisionConfirmationRound !== null)
+            void updateStatus(decisionConfirmationRound);
+        }}
         confirmDisabled={busy}
       />
 
@@ -1584,7 +1818,7 @@ export default function SubmissionDetailPage() {
                 </div>
               )}
 
-              <div className="space-y-5">
+              <div id="revise-manuscript" className="scroll-mt-24 space-y-5">
                 {editableFileKinds.map(({ kind, required }) => (
                   <div
                     key={kind}
@@ -1809,7 +2043,7 @@ export default function SubmissionDetailPage() {
                     : 'mt-2 divide-y divide-ink/[0.05] dark:divide-white/[0.05]'
                 }
               >
-                {(isEditorView ? files : authorFiles).map((f) => (
+                {authorFiles.map((f) => (
                   <SubmissionFileRow
                     key={f.id}
                     f={f}
@@ -1826,37 +2060,6 @@ export default function SubmissionDetailPage() {
                         ? (row) => void patchFileReviewStage(row)
                         : undefined
                     }
-                    onDownload={(row) => void downloadSubmissionFile(row)}
-                  />
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {/*
-            Reviewer feedback files, kept out of the author's own file list.
-            The backend only sends these once an editor has released them, and
-            under an anonymized `displayName`.
-          */}
-          {isAuthor && !isEditorView && reviewerResponseFiles.length > 0 && (
-            <section
-              className={`${cardRounded} border border-ink/10 dark:border-white/10 bg-surface shadow-xs ${contentPad}`}
-            >
-              <h2 className="font-serif text-lg font-semibold text-ink">
-                {t('reviewerFeedbackFiles')}
-              </h2>
-              <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-ink/70">
-                {t('reviewerFeedbackFilesHint')}
-              </p>
-              <ul className="mt-2 divide-y divide-ink/[0.05] dark:divide-white/[0.05]">
-                {reviewerResponseFiles.map((f) => (
-                  <SubmissionFileRow
-                    key={f.id}
-                    f={f}
-                    showRemove={false}
-                    busy={busy}
-                    t={t}
-                    tWf={tWf}
                     onDownload={(row) => void downloadSubmissionFile(row)}
                   />
                 ))}
@@ -1889,705 +2092,191 @@ export default function SubmissionDetailPage() {
             </section>
           )}
 
-          {isEditorView && sub.authorResponseToReviewers?.trim() && (
-            <section
-              className={`${cardRounded} border border-ink/10 dark:border-white/10 bg-surface shadow-xs ${contentPad}`}
+          {(isEditorView || isAuthor) && sub.status !== 'draft' && (
+            <ReviewRounds
+              rounds={roundNumbers.map((round) => ({
+                round,
+                status: roundStatus(round),
+              }))}
+              selected={selectedRound}
+              activeRound={activeRound}
+              onSelect={selectReviewRound}
             >
-              <h2 className="font-serif text-lg font-semibold text-ink">
-                {t('resubmitResponseLabel')}
-              </h2>
-              <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-ink/80">
-                {sub.authorResponseToReviewers}
-              </p>
-            </section>
-          )}
-
-          {isEditorView && (
-            <section
-              className={`${cardRounded} border border-ink/10 dark:border-white/10 bg-surface shadow-xs ${contentPad}`}
-            >
-              <h2 className="font-serif text-lg font-semibold text-ink">
-                {t('reviewsSectionEditor')}
-              </h2>
-              <div className="mt-4">
-                <ReviewConsensusPanel
-                  assignments={editorAssignmentRows}
-                  reviews={editorReviews}
-                />
-              </div>
-              {reviewsError && (
-                <p className="mt-3 text-sm text-red-700">{reviewsError}</p>
-              )}
-              {!reviewsError && editorReviews.length === 0 && (
-                <p className="mt-3 text-sm text-ink/65">{t('reviewsEmpty')}</p>
-              )}
-              {!reviewsError && editorReviews.length > 0 && (
-                <ul className="mt-4 space-y-6">
-                  {editorReviews.map((r) => {
-                    const name =
-                      r.assignment?.reviewer?.displayName?.trim() ||
-                      r.assignment?.reviewer?.email?.trim();
-                    const reviewerLine = name
-                      ? t('reviewFrom', { name })
-                      : t('reviewReviewerUnknown');
-                    const submitted = new Date(r.submittedAt).toLocaleString(
-                      locale,
-                      {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      },
-                    );
-                    return (
-                      <li
-                        key={r.id}
-                        className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/50 p-4 sm:p-5"
-                      >
-                        <p className="text-xs font-semibold uppercase tracking-wider text-ink/40">
-                          {reviewerLine}
-                        </p>
-                        <p className="mt-1 text-xs text-ink/50">
-                          {t('reviewSubmitted')}: {submitted}
-                        </p>
-                        <p className="mt-4 text-sm font-bold text-ink">
-                          {t('reviewRecommendation')}:{' '}
-                          <span className="text-accent">
-                            {recommendationLabel(r.recommendation, tCommon)}
-                          </span>
-                        </p>
-                        <div className="mt-4">
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-ink/40">
-                            {t('reviewForAuthor')}
-                          </h3>
-                          <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink/80 font-sans">
-                            {r.commentsForAuthor}
-                          </p>
-                          {r.releasedToAuthorAt && (
-                            <p className="mt-2 text-xs text-ink/60">
-                              {t('reviewCommentsShared')}
-                            </p>
-                          )}
-                        </div>
-                        <div className="mt-4 border-t border-ink/10 dark:border-white/10 pt-4">
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-ink/40">
-                            {t('reviewForEditorOnly')}
-                          </h3>
-                          <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink/80 font-sans">
-                            {r.commentsToEditorOnly?.trim()
-                              ? r.commentsToEditorOnly
-                              : t('reviewNoEditorComments')}
-                          </p>
-                        </div>
-                      </li>
-                    );
+              {selectedHistory?.submittedAt && (
+                <p className="text-sm text-ink/75">
+                  {tRound('submitted', {
+                    date: formatRoundDate(selectedHistory.submittedAt),
                   })}
-                </ul>
-              )}
-            </section>
-          )}
-
-          {isAuthor && !isEditorView && authorReviews.length > 0 && (
-            <section
-              className={`${cardRounded} border border-ink/10 dark:border-white/10 bg-surface shadow-xs ${contentPad}`}
-            >
-              <h2 className="font-serif text-lg font-semibold text-ink">
-                {t('reviewsSectionAuthor')}
-              </h2>
-              {reviewsError && (
-                <p className="mt-3 text-sm text-red-700">{reviewsError}</p>
-              )}
-              <ul className="mt-4 space-y-5">
-                {authorReviews.map((r, idx) => {
-                  const submitted = new Date(r.submittedAt).toLocaleString(
-                    locale,
-                    {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    },
-                  );
-                  return (
-                    <li
-                      key={r.id}
-                      className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/50 p-4 sm:p-5"
-                    >
-                      <p className="text-sm font-bold text-ink">
-                        {t('reviewFeedbackItem', { n: idx + 1 })}
-                      </p>
-                      <p className="mt-1 text-xs text-ink/50">
-                        {t('reviewSubmitted')}: {submitted}
-                      </p>
-                      <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-ink/80 font-sans">
-                        {r.commentsForAuthor}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          )}
-
-          {sub && me && (
-            <CopyeditSection
-              files={sub.files ?? []}
-              submissionSlug={sub.slug}
-              submissionStatus={sub.status}
-              productionStartedAt={sub.productionStartedAt}
-              isAuthor={isAuthor}
-              isEditor={isEditorView}
-              permissions={me.permissions}
-              onReload={() => invalidateDetail(slug)}
-            />
-          )}
-          {sub.status !== 'draft' && (
-            <WorkflowDiscussions key={sub.slug} submissionSlug={sub.slug} allowOrder={isEditorView} />
-          )}
-        </div>
-
-        {/* Right Column (Sidebar Widgets) */}
-        <div className="lg:col-span-4 space-y-6">
-          {/* Author Submissions Readiness Checklist */}
-          {isAuthor &&
-            !isEditorView &&
-            (sub.status === 'draft' ||
-              sub.status === 'revisions_requested') && (
-              <div className="rounded-2xl border border-ink/10 dark:border-white/10 bg-surface p-6 shadow-xs space-y-6 relative overflow-hidden">
-                <div className="absolute -right-16 -top-16 size-36 rounded-full bg-accent/5 blur-2xl" />
-
-                <div className="flex items-center justify-between border-b border-ink/[0.06] dark:border-white/[0.06] pb-3">
-                  <h3 className="font-serif text-base font-semibold text-ink">
-                    {t('readinessTitle')}
-                  </h3>
-                  <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-bold text-accent uppercase tracking-wider">
-                    {progressPercent}%
-                  </span>
-                </div>
-
-                {/* Circular Progress and stats */}
-                <div className="flex items-center gap-4">
-                  <CircularProgress value={progressPercent} size={64} />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="text-xs font-semibold text-ink">
-                      {t('readinessRequirements')}
-                    </p>
-                    <p className="text-[11px] text-ink/50 leading-relaxed">
-                      {t('readinessProgress', {
-                        completed: completedSteps,
-                        total: totalSteps,
-                      })}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Task list */}
-                <ul className="space-y-3 pt-2 text-xs">
-                  <li className="flex items-center gap-3">
-                    <span
-                      className={`flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${
-                        hasTitle && hasAbstract
-                          ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : 'border-ink/20 dark:border-white/20 bg-paper text-transparent'
-                      }`}
-                    >
-                      ✓
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-ink">
-                        {t('readinessEnglishTitleAbstract')}
-                      </p>
-                      <p className="text-[10px] text-ink/50">
-                        {t('readinessEnglishHint')}
-                      </p>
-                    </div>
-                  </li>
-
-                  <li className="flex items-center gap-3">
-                    <span
-                      className={`flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${
-                        sub.titleAr?.trim() && sub.abstractAr?.trim()
-                          ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : 'border-ink/10 dark:border-white/10 bg-paper/30 text-transparent'
-                      }`}
-                    >
-                      ✓
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-ink/80">
-                        {t('readinessArabicTitleAbstract')}{' '}
-                        <span className="text-[10px] font-normal text-ink/40">
-                          ({t('readinessOptional')})
-                        </span>
-                      </p>
-                      <p className="text-[10px] text-ink/40">
-                        {t('readinessArabicHint')}
-                      </p>
-                    </div>
-                  </li>
-
-                  <li className="flex items-center gap-3">
-                    <span
-                      className={`flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${
-                        hasManuscript
-                          ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : 'border-ink/20 dark:border-white/20 bg-paper text-transparent'
-                      }`}
-                    >
-                      ✓
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-ink">
-                        {t('readinessManuscriptFile')}
-                      </p>
-                      <p className="text-[10px] text-ink/50">
-                        {hasManuscript
-                          ? hasConstructorDraft
-                            ? t('readinessConstructorDraft')
-                            : t('readinessUploadedDocument')
-                          : t('readinessNoFile')}
-                      </p>
-                    </div>
-                  </li>
-                </ul>
-
-                {/* Submit Section inside Checklist */}
-                {canEditConstructor && (
-                  <div className="pt-4 border-t border-ink/[0.06] dark:border-white/[0.06] space-y-3">
-                    <p className="text-[10px] text-ink/50 leading-relaxed">
-                      {t('submitIrreversibleHint')}
-                    </p>
-                    <Button
-                      disabled={submitDisabled}
-                      onClick={() =>
-                        handleSubmitClick(() => void submitForReview())
-                      }
-                      className="w-full py-3 text-xs font-bold"
-                    >
-                      {effectiveSubmitButtonLabel}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
-
-          {isAuthor &&
-            !isEditorView &&
-            sub.messageForAuthor?.trim() &&
-            isEditorDecisionStatus(sub.status) && (
-              <div className="rounded-2xl border border-amber-200/80 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-950/20 p-6 shadow-xs space-y-3">
-                <h3 className="font-serif text-base font-semibold text-ink border-b border-amber-200/60 dark:border-amber-900/30 pb-3">
-                  {t('editorMessageCalloutTitle')}
-                </h3>
-                <p className="text-sm text-ink/80 whitespace-pre-wrap leading-relaxed">
-                  {sub.messageForAuthor}
                 </p>
-              </div>
-            )}
-
-          {isAuthor &&
-            !isEditorView &&
-            sub.status === 'revisions_requested' &&
-            canEditConstructor && (
-              <div className="rounded-2xl border border-ink/10 dark:border-white/10 bg-surface p-6 shadow-xs space-y-1.5">
-                <label
-                  htmlFor="author-response-to-reviewers"
-                  className="text-xs font-semibold text-ink"
-                >
-                  {t('resubmitResponseLabel')}
-                </label>
-                <p className="text-[10px] text-ink/50">
-                  {t('resubmitResponseHint')}
-                </p>
-                <textarea
-                  id="author-response-to-reviewers"
-                  value={authorResponseToReviewers}
-                  onChange={(e) => setAuthorResponseToReviewers(e.target.value)}
-                  placeholder={t('resubmitResponsePlaceholder')}
-                  disabled={busy}
-                  rows={4}
-                  maxLength={8000}
-                  className="w-full rounded-lg border border-ink/15 dark:border-white/15 bg-paper px-3 py-2 text-xs text-ink placeholder:text-ink/40 focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50"
-                />
-              </div>
-            )}
-
-          {/* Author Submission Workflow Stage Tracker */}
-          {isAuthor && !isEditorView && sub.status !== 'draft' && (
-            <SubmissionStatusTimeline
-              status={sub.status}
-              productionStartedAt={sub.productionStartedAt}
-              revisionSeverity={sub.revisionSeverity}
-              revisionRound={sub.revisionRound}
-              reviewProgress={sub.reviewProgress}
-              reviewProgressSummary={sub.reviewProgressSummary}
-              locale={locale}
-            />
-          )}
-
-          {/* Editor Command Center in Sidebar */}
-          {isEditorView && (
-            <div className="rounded-2xl border border-ink/10 dark:border-white/10 bg-surface p-6 shadow-xs space-y-6 relative overflow-hidden">
-              <div className="absolute -right-16 -top-16 size-36 rounded-full bg-accent/5 blur-2xl" />
-
-              <div className="flex items-center justify-between border-b border-ink/[0.06] dark:border-white/[0.06] pb-3">
-                <h2 className="font-serif text-base font-semibold text-ink">
-                  {t('editorCommandCenter')}
-                </h2>
-                <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[9px] font-bold text-accent uppercase tracking-wider">
-                  {t('editorAdminBadge')}
-                </span>
-              </div>
-
-              <SectionAssignmentPanel
-                submission={sub}
-                meId={me.id}
-                canRecordDecision={canRecordDecision}
-              />
-
-              {isPublishedSubmission &&
-                me.permissions.includes(
-                  PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
-                ) && (
-                  <div className="rounded-xl border border-red-200/80 dark:border-red-900/50 bg-red-50/60 dark:bg-red-950/20 p-4 space-y-2">
-                    <p className="text-[10px] leading-relaxed text-ink/65">
-                      {t('retractHint')}
-                    </p>
-                    <Button
-                      variant="danger-soft"
-                      disabled={busy}
-                      onClick={() => setRetractConfirmOpen(true)}
-                      className="w-full text-xs font-bold"
-                    >
-                      {t('retractButton')}
-                    </Button>
-                  </div>
-                )}
-
-              {showReviewConfiguration && (
-                <div className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/40 p-4 space-y-3">
-                  <div className="flex flex-col gap-1 text-xs font-medium text-ink">
-                    <span id={reviewMethodSelectId}>
-                      {t('reviewMethodLabel')}
-                    </span>
-                    <SimpleSelect
-                      value={sub.reviewMethod ?? 'double_anonymous'}
-                      onValueChange={(v) => void patchReviewMethod(v)}
-                      options={[
-                        { value: 'open', label: t('reviewMethod_open') },
-                        {
-                          value: 'anonymous',
-                          label: t('reviewMethod_anonymous'),
-                        },
-                        {
-                          value: 'double_anonymous',
-                          label: t('reviewMethod_double_anonymous'),
-                        },
-                      ]}
-                      disabled={busy}
-                      className="w-full"
-                      aria-labelledby={reviewMethodSelectId}
-                    />
-                  </div>
-                  <p className="text-[10px] leading-relaxed text-ink/65">
-                    {t('reviewMethodHint')}
-                  </p>
-                  <p className="text-[10px] leading-relaxed text-amber-800 dark:text-amber-400">
-                    {t('reviewPackageEditorHint')}
-                  </p>
-                </div>
               )}
-
-              {/* Set Status Box. A recommend-only section editor writes text instead. */}
-              {canRecordDecision ? (
-                <div className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/40 p-4 space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-ink/40">
-                    {t('updateStatus')}
-                  </h3>
-                  <p className="text-[10px] text-ink/50">
-                    {t('editorWorkflowColumnHint')}
+              {selectedHistory?.decision ? (
+                <section className="space-y-2 rounded-xl border border-accent/20 bg-accent/5 p-4">
+                  <h4 className="font-semibold">{tRound('decision')}</h4>
+                  <p className="text-sm font-medium">
+                    {roundStatus(selectedRound)}
                   </p>
-                  <div className="flex flex-col gap-1 text-sm font-medium text-ink">
-                    <span id="status-select-label" className="sr-only">
-                      {t('setStatus')}
-                    </span>
-                    <SimpleSelect
-                      value={statusPick}
-                      onValueChange={setStatusPick}
-                      options={statuses.map((s) => ({
-                        value: s,
-                        label:
-                          s === 'rejected'
-                            ? sub.status === 'submitted'
-                              ? tSub('stRejectedDeskReject')
-                              : tSub('stRejectedPostReview')
-                            : submissionStatusLabel(s, tSub),
-                      }))}
-                      className="w-full"
-                      aria-labelledby="status-select-label"
-                    />
-                  </div>
-                  {statusPick === 'revisions_requested' && (
-                    <fieldset className="space-y-1.5">
-                      <legend className="text-xs font-semibold text-ink">
-                        {t('revisionSeverityLabel')}
-                      </legend>
-                      <p className="text-[10px] text-ink/50">
-                        {t('revisionSeverityHint')}
-                      </p>
-                      <div className="flex gap-2">
-                        {REVISION_SEVERITIES.map((sev) => (
-                          <label
-                            key={sev}
-                            className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-semibold transition-colors ${
-                              revisionSeverity === sev
-                                ? 'border-accent bg-accent/10 text-accent'
-                                : 'border-ink/15 dark:border-white/15 bg-paper text-ink/70 hover:border-accent/40'
-                            } ${busy ? 'pointer-events-none opacity-50' : ''}`}
-                          >
-                            <input
-                              type="radio"
-                              name="revision-severity"
-                              className="sr-only"
-                              checked={revisionSeverity === sev}
-                              disabled={busy}
-                              onChange={() => setRevisionSeverity(sev)}
-                            />
-                            {revisionSeverityLabel(sev, t)}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
+                  {selectedHistory.decision.recordedAt && (
+                    <p className="text-xs text-ink/75">
+                      {formatRoundDate(selectedHistory.decision.recordedAt)}
+                    </p>
                   )}
-                  {isEditorDecisionStatus(statusPick) &&
-                    reviewerResponseFiles.length > 0 && (
-                      <fieldset className="space-y-1.5">
-                        <legend className="text-xs font-semibold text-ink">
-                          {t('releaseFilesLabel')}
-                        </legend>
-                        <p className="text-[10px] text-ink/50">
-                          {t('releaseFilesHint')}
-                        </p>
-                        <ul className="space-y-1.5">
-                          {reviewerResponseFiles.map((f) => {
-                            const alreadyReleased =
-                              f.releasedToAuthorAt != null;
-                            return (
-                              <li key={f.id}>
-                                <label
-                                  className={`flex items-start gap-2 rounded-lg border border-ink/10 dark:border-white/10 bg-paper px-3 py-2 text-[11px] ${
-                                    alreadyReleased || busy
-                                      ? 'opacity-60'
-                                      : 'cursor-pointer hover:border-accent/40'
-                                  }`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    className="mt-0.5 size-3.5 accent-[var(--accent)]"
-                                    disabled={busy || alreadyReleased}
-                                    checked={
-                                      alreadyReleased ||
-                                      releaseFileIds.includes(f.id)
-                                    }
-                                    onChange={(e) =>
-                                      setReleaseFileIds((prev) =>
-                                        e.target.checked
-                                          ? [...prev, f.id]
-                                          : prev.filter((id) => id !== f.id),
-                                      )
-                                    }
-                                  />
-                                  <span className="min-w-0">
-                                    <span className="block font-semibold text-ink">
-                                      {reviewerLabelForFile(f)}
-                                    </span>
-                                    <span className="block truncate text-ink/50">
-                                      {f.originalName}
-                                    </span>
-                                    {alreadyReleased && (
-                                      <span className="block text-emerald-600 dark:text-emerald-400">
-                                        {t('releaseFilesAlreadyReleased')}
-                                      </span>
-                                    )}
-                                  </span>
-                                </label>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </fieldset>
-                    )}
-                  {isEditorDecisionStatus(statusPick) &&
-                    shareableReviews.length > 0 && (
-                    <fieldset className="space-y-2 rounded-lg border border-ink/10 p-3">
-                      <legend className="px-1 text-xs font-semibold text-ink">
-                        {t('releaseReviewsLabel')}
-                      </legend>
-                      <p className="text-xs text-ink/60">{t('releaseReviewsHint')}</p>
-                      <ul className="space-y-3">
-                        {shareableReviews.map((review) => {
-                          const name =
-                            review.assignment?.reviewer?.displayName?.trim() ||
-                            review.assignment?.reviewer?.email?.trim();
-                          return (
-                            <li key={review.id}>
-                              <label className="flex items-start gap-2 text-xs font-semibold text-ink">
-                                <input
-                                  type="checkbox"
-                                  checked={releaseReviewIds.includes(review.id)}
-                                  disabled={busy}
-                                  onChange={(event) =>
-                                    setReleaseReviewIds((ids) =>
-                                      event.target.checked
-                                        ? [...ids, review.id]
-                                        : ids.filter((id) => id !== review.id),
-                                    )
-                                  }
-                                />
-                                {name
-                                  ? t('reviewFrom', { name })
-                                  : t('reviewReviewerUnknown')}
-                              </label>
-                              <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs text-ink/75">
-                                {review.commentsForAuthor}
-                              </p>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </fieldset>
+                  {selectedHistory.decision.message && (
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                      {selectedHistory.decision.message}
+                    </p>
                   )}
-                  {isEditorDecisionStatus(statusPick) && (
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="message-for-author"
-                        className="text-xs font-semibold text-ink"
+                  {isAuthor &&
+                    awaitingRevision &&
+                    selectedRound === activeRound - 1 &&
+                    canEditConstructor && (
+                      <a
+                        href="#revise-manuscript"
+                        className="inline-block text-sm font-medium text-accent underline underline-offset-4"
                       >
-                        {t('messageForAuthorLabel')}
-                      </label>
-                      <p className="text-[10px] text-ink/50">
-                        {t('messageForAuthorHint')}
-                      </p>
-                      <textarea
-                        id="message-for-author"
-                        value={messageForAuthor}
-                        onChange={(e) => setMessageForAuthor(e.target.value)}
-                        placeholder={t('messageForAuthorPlaceholder')}
-                        disabled={busy}
-                        rows={4}
-                        maxLength={4000}
-                        className="w-full rounded-lg border border-ink/15 dark:border-white/15 bg-paper px-3 py-2 text-xs text-ink placeholder:text-ink/40 focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50"
-                      />
-                    </div>
-                  )}
+                        {tRound('revise')}
+                      </a>
+                    )}
+                </section>
+              ) : (
+                !isActiveRound && (
+                  <p className="rounded-lg border border-ink/10 p-3 text-sm text-ink/75">
+                    {tRound('decisionUnavailable')}
+                  </p>
+                )
+              )}
+              {isActiveRound && awaitingRevision && activeRound > 0 && (
+                <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium text-accent">
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => void updateStatus()}
-                    className="w-full rounded-xl bg-ink text-paper dark:bg-white dark:text-paper px-4 py-2.5 text-xs font-bold shadow-2xs hover:bg-ink/90 active:scale-[0.98] select-none transition-all duration-150 disabled:opacity-50"
+                    className="underline underline-offset-4"
+                    onClick={() => selectReviewRound(activeRound - 1)}
                   >
-                    {t('applyStatus')}
+                    {tRound('previousDecision', { round: activeRound })}
                   </button>
-                </div>
-              ) : null}
-
-              {/* Assign Reviewer Box */}
-              <div className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/40 p-4 space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-ink/40">
-                  {t('assignReviewerSidebar')}
-                </h3>
-                {canAssignReviewer ? (
-                  <>
-                    <p className="text-[10px] text-ink/50">
-                      {t('editorAssignColumnHint')}
-                    </p>
-                    {editorAssignmentRows.some(
-                      (a) => a.status === 'invited' || a.status === 'accepted',
-                    ) && (
-                      <p className="text-[10px] text-ink/60">
-                        {t('reviewerAssignAdditionalHint')}
-                      </p>
-                    )}
-                    <ReviewerSuggestionsPanel
-                      slug={sub.slug}
-                      disabled={busy}
-                      onPick={setReviewerPick}
-                    />
-                    <ReviewerPickerField
-                      slug={sub.slug}
-                      selectedId={reviewerPick}
-                      onSelect={setReviewerPick}
-                      disabled={busy}
-                    />
-                    <div className="grid grid-cols-2 items-stretch gap-2">
-                      <div className="flex flex-col justify-end gap-1">
-                        <label className="text-[10px] font-semibold uppercase tracking-wide text-ink/50">
-                          {t('assignResponseDue')}
-                        </label>
-                        <DatePicker
-                          size="sm"
-                          value={responseDueDate}
-                          onChange={(d) =>
-                            setAssignResponseDue(d ? toIsoDay(d) : '')
-                          }
-                          minDate={today}
-                          maxDate={reviewDueDate}
-                          disabled={busy}
-                        />
-                      </div>
-                      <div className="flex flex-col justify-end gap-1">
-                        <label className="text-[10px] font-semibold uppercase tracking-wide text-ink/50">
-                          {t('assignReviewDue')}
-                        </label>
-                        <DatePicker
-                          size="sm"
-                          value={reviewDueDate}
-                          onChange={(d) =>
-                            setAssignReviewDue(d ? toIsoDay(d) : '')
-                          }
-                          minDate={earliestReviewDate}
-                          disabled={busy}
-                        />
-                      </div>
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-semibold uppercase tracking-wide text-ink/50">
-                        {t('assignEditorInstructions')}
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={assignEditorInstructions}
-                        onChange={(e) =>
-                          setAssignEditorInstructions(e.target.value)
-                        }
-                        disabled={busy}
-                        maxLength={10000}
-                        placeholder={t('assignEditorInstructionsHint')}
-                        className="rounded-md border border-ink/15 bg-surface px-2 py-1 text-xs text-ink placeholder:text-ink/35 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50 resize-none"
-                      />
-                    </div>
-                    <Button
-                      disabled={
-                        busy ||
-                        !reviewerPick.trim() ||
-                        selectedReviewer?.blockReason != null
-                      }
-                      onClick={() => void assignReviewer()}
-                      className="w-full text-xs font-bold"
+                  {isAuthor && canEditConstructor && (
+                    <a
+                      href="#revise-manuscript"
+                      className="underline underline-offset-4"
                     >
-                      {t('assignReviewer')}
-                    </Button>
-                  </>
-                ) : (
-                  <p className="text-[10px] text-ink/50">
-                    {t('reviewerAssignClosedHint')}
+                      {tRound('revise')}
+                    </a>
+                  )}
+                </div>
+              )}
+              {selectedHistory?.authorResponse?.trim() && (
+                <section className="space-y-2 rounded-xl border border-ink/10 p-4">
+                  <h4 className="font-semibold">
+                    {t('resubmitResponseLabel')}
+                  </h4>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                    {selectedHistory.authorResponse}
                   </p>
+                  {selectedRound > 0 &&
+                    roundHistory.get(selectedRound - 1)?.decision && (
+                      <button
+                        type="button"
+                        className="text-sm font-medium text-accent underline underline-offset-4"
+                        onClick={() => selectReviewRound(selectedRound - 1)}
+                      >
+                        {tRound('previousDecision', { round: selectedRound })}
+                      </button>
+                    )}
+                </section>
+              )}
+              {(visibleRoundFiles.length > 0 ||
+                workingReviewPackage ||
+                !isActiveRound) && (
+                <section className="space-y-2 rounded-xl border border-ink/10 p-4">
+                  <h4 className="font-semibold">{tRound('package')}</h4>
+                  {visibleRoundFiles.length > 0 ? (
+                    renderRoundAttachments(visibleRoundFiles)
+                  ) : (
+                    <p className="text-sm text-ink/75">
+                      {tRound('packageUnavailable')}
+                    </p>
+                  )}
+                </section>
+              )}
+              {isAuthor &&
+                !isEditorView &&
+                awaitingRevision &&
+                isActiveRound &&
+                canEditConstructor && (
+                  <div className="rounded-2xl border border-ink/10 dark:border-white/10 bg-surface p-6 shadow-xs space-y-1.5">
+                    <label
+                      htmlFor="author-response-to-reviewers"
+                      className="text-xs font-semibold text-ink"
+                    >
+                      {t('resubmitResponseLabel')}
+                    </label>
+                    <p className="text-[10px] text-ink/50">
+                      {t('resubmitResponseHint')}
+                    </p>
+                    <textarea
+                      id="author-response-to-reviewers"
+                      value={authorResponseToReviewers}
+                      onChange={(e) =>
+                        setAuthorResponseToReviewers(e.target.value)
+                      }
+                      placeholder={t('resubmitResponsePlaceholder')}
+                      disabled={busy}
+                      rows={4}
+                      maxLength={8000}
+                      className="w-full rounded-lg border border-ink/15 dark:border-white/15 bg-paper px-3 py-2 text-xs text-ink placeholder:text-ink/40 focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50"
+                    />
+                  </div>
                 )}
-              </div>
 
-              <ReviewerStatsDialog
-                slug={sub.slug}
-                reviewerId={statsReviewerId}
-                onOpenChange={(o) => {
-                  if (!o) setStatsReviewerId(null);
-                }}
-              />
+              {isEditorView && (
+                <section
+                  className={`${cardRounded} border border-ink/10 dark:border-white/10 bg-surface shadow-xs ${contentPad}`}
+                >
+                  <h2 className="font-serif text-lg font-semibold text-ink">
+                    {t('reviewsSectionEditor')}
+                  </h2>
+                  <div className="mt-4">
+                    {detail?.assignmentsLoadFailed ? (
+                      <p role="alert" className="text-sm">
+                        {tRound('assignmentsLoadFailed')}{' '}
+                        <button
+                          type="button"
+                          className="text-accent underline"
+                          onClick={() => void detailQuery.refetch()}
+                        >
+                          {tApi('retry')}
+                        </button>
+                      </p>
+                    ) : (
+                      <ReviewConsensusPanel
+                        assignments={editorAssignmentRows}
+                        reviews={editorReviews}
+                      />
+                    )}
+                  </div>
+                  {reviewsError && (
+                    <p className="mt-3 text-sm text-red-700">{reviewsError}</p>
+                  )}
+                  {!reviewsError && editorReviews.length === 0 && (
+                    <p className="mt-3 text-sm text-ink/65">
+                      {t('reviewsEmpty')}
+                    </p>
+                  )}
+                  {!reviewsError &&
+                    editorReviews.some(
+                      (r) => !assignmentReportIds.has(r.assignmentId),
+                    ) && (
+                      <ul className="mt-4 space-y-6">
+                        {editorReviews
+                          .filter(
+                            (r) => !assignmentReportIds.has(r.assignmentId),
+                          )
+                          .map((r) => {
+                            return <li key={r.id}>{renderRoundReport(r)}</li>;
+                          })}
+                      </ul>
+                    )}
+                </section>
+              )}
 
               {/* Active assignments and email reminders */}
               {editorAssignmentRows.length > 0 && (
@@ -2627,11 +2316,6 @@ export default function SubmissionDetailPage() {
                               {name}
                             </button>
                             <div className="flex items-center gap-1.5">
-                              <span className="rounded-full bg-ink/[0.06] px-2 py-0.5 text-[10px] font-semibold text-ink/60">
-                                {t('reviewRoundLabel', {
-                                  round: (a.round ?? 0) + 1,
-                                })}
-                              </span>
                               {reviewForAssignment && (
                                 <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">
                                   {recommendationLabel(
@@ -2647,10 +2331,36 @@ export default function SubmissionDetailPage() {
                               </span>
                             </div>
                           </div>
-                          <div className="border-t border-ink/10 dark:border-white/10 pt-3 space-y-2 text-[11px]">
-                            <p className="font-semibold text-ink/80">
+                          <dl className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink/75">
+                            {(
+                              [
+                                ['invitedAt', a.assignedAt],
+                                ['responseDue', a.responseDueAt],
+                                ['reviewDue', a.reviewDueAt],
+                              ] as const
+                            ).map(
+                              ([label, date]) =>
+                                date && (
+                                  <div key={label}>
+                                    <dt className="font-medium">
+                                      {tRound(label)}
+                                    </dt>
+                                    <dd>{formatRoundDate(date)}</dd>
+                                  </div>
+                                ),
+                            )}
+                          </dl>
+                          {reviewForAssignment &&
+                            renderRoundReport(reviewForAssignment)}
+                          {renderRoundAttachments(
+                            reviewerResponseFiles.filter(
+                              (file) => file.reviewAssignmentId === a.id,
+                            ),
+                          )}
+                          <details className="border-t border-ink/10 dark:border-white/10 pt-3 space-y-2 text-xs">
+                            <summary className="cursor-pointer font-semibold text-ink">
                               {t('emailRemindersTitle')}
-                            </p>
+                            </summary>
                             {canManageReminders && (
                               <p className="text-[10px] leading-relaxed text-ink/55">
                                 {t('emailRemindersHint')}
@@ -2779,7 +2489,7 @@ export default function SubmissionDetailPage() {
                                 })}
                               </div>
                             )}
-                          </div>
+                          </details>
                           {asg && (
                             <EditorAssignmentDiscussion assignmentSlug={asg} />
                           )}
@@ -2789,6 +2499,641 @@ export default function SubmissionDetailPage() {
                   </div>
                 </div>
               )}
+              {!isEditorView && (authorReviews.length > 0 || reviewsError) && (
+                <section
+                  className={`${cardRounded} border border-ink/10 dark:border-white/10 bg-surface shadow-xs ${contentPad}`}
+                >
+                  <h2 className="font-serif text-lg font-semibold text-ink">
+                    {t('reviewsSectionAuthor')}
+                  </h2>
+                  {reviewsError && (
+                    <p className="mt-3 text-sm text-red-700">{reviewsError}</p>
+                  )}
+                  <ul className="mt-4 space-y-5">
+                    {authorReviews.map((r, idx) => {
+                      const submitted = new Date(r.submittedAt).toLocaleString(
+                        locale,
+                        {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                        },
+                      );
+                      return (
+                        <li
+                          key={r.id}
+                          className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/50 p-4 sm:p-5"
+                        >
+                          <p className="text-sm font-bold text-ink">
+                            {t('reviewFeedbackItem', { n: idx + 1 })}
+                          </p>
+                          <p className="mt-1 text-xs text-ink/50">
+                            {t('reviewSubmitted')}: {submitted}
+                          </p>
+                          <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-ink/80 font-sans">
+                            {r.commentsForAuthor}
+                          </p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+
+              {(isEditorView
+                ? reviewerResponseFiles.some(
+                    (file) =>
+                      !assignmentReportIds.has(file.reviewAssignmentId ?? ''),
+                  )
+                : reviewerResponseFiles.length > 0) && (
+                <section
+                  className={`${cardRounded} border border-ink/10 dark:border-white/10 bg-surface shadow-xs ${contentPad}`}
+                >
+                  <h2 className="font-serif text-lg font-semibold text-ink">
+                    {t('reviewerFeedbackFiles')}
+                  </h2>
+                  <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-ink/70">
+                    {t('reviewerFeedbackFilesHint')}
+                  </p>
+                  <ul className="mt-2 divide-y divide-ink/[0.05] dark:divide-white/[0.05]">
+                    {reviewerResponseFiles
+                      .filter(
+                        (file) =>
+                          !isEditorView ||
+                          !assignmentReportIds.has(
+                            file.reviewAssignmentId ?? '',
+                          ),
+                      )
+                      .map((f) => (
+                        <SubmissionFileRow
+                          key={f.id}
+                          f={f}
+                          showRemove={false}
+                          busy={busy}
+                          t={t}
+                          tWf={tWf}
+                          onDownload={(row) => void downloadSubmissionFile(row)}
+                        />
+                      ))}
+                  </ul>
+                </section>
+              )}
+
+              <ReviewRoundDiscussions
+                key={selectedRound}
+                submissionSlug={sub.slug}
+                round={selectedRound}
+                allowCreate={isActiveRound}
+                allowOrder={isEditorView}
+              />
+              {isAuthor &&
+                !isEditorView &&
+                !reviewsError &&
+                authorReviews.length === 0 &&
+                reviewerResponseFiles.length === 0 && (
+                  <p className="text-sm text-ink/75">
+                    {tRound('noAuthorFeedback')}
+                  </p>
+                )}
+              {allowReviewPackageEdits && (
+                <div className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/40 p-4 space-y-3">
+                  <div className="flex flex-col gap-1 text-xs font-medium text-ink">
+                    <span id={reviewMethodSelectId}>
+                      {t('reviewMethodLabel')}
+                    </span>
+                    <SimpleSelect
+                      value={sub.reviewMethod ?? 'double_anonymous'}
+                      onValueChange={(v) => void patchReviewMethod(v)}
+                      options={[
+                        { value: 'open', label: t('reviewMethod_open') },
+                        {
+                          value: 'anonymous',
+                          label: t('reviewMethod_anonymous'),
+                        },
+                        {
+                          value: 'double_anonymous',
+                          label: t('reviewMethod_double_anonymous'),
+                        },
+                      ]}
+                      disabled={busy}
+                      className="w-full"
+                      aria-labelledby={reviewMethodSelectId}
+                    />
+                  </div>
+                  <p className="text-[10px] leading-relaxed text-ink/65">
+                    {t('reviewMethodHint')}
+                  </p>
+                  <p className="text-[10px] leading-relaxed text-amber-800 dark:text-amber-400">
+                    {t('reviewPackageEditorHint')}
+                  </p>
+                </div>
+              )}
+
+              {/* Assign Reviewer Box */}
+              {canAssignReviewer && (
+                <div className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/40 p-4 space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-ink/40">
+                    {t('assignReviewerSidebar')}
+                  </h3>
+                  {canAssignReviewer ? (
+                    <>
+                      <p className="text-[10px] text-ink/50">
+                        {t('editorAssignColumnHint')}
+                      </p>
+                      {editorAssignmentRows.some(
+                        (a) =>
+                          a.status === 'invited' || a.status === 'accepted',
+                      ) && (
+                        <p className="text-[10px] text-ink/60">
+                          {t('reviewerAssignAdditionalHint')}
+                        </p>
+                      )}
+                      <ReviewerSuggestionsPanel
+                        slug={sub.slug}
+                        disabled={busy}
+                        onPick={setReviewerPick}
+                      />
+                      <ReviewerPickerField
+                        slug={sub.slug}
+                        selectedId={reviewerPick}
+                        onSelect={setReviewerPick}
+                        disabled={busy}
+                      />
+                      <div className="grid grid-cols-2 items-stretch gap-2">
+                        <div className="flex flex-col justify-end gap-1">
+                          <label className="text-[10px] font-semibold uppercase tracking-wide text-ink/50">
+                            {t('assignResponseDue')}
+                          </label>
+                          <DatePicker
+                            size="sm"
+                            value={responseDueDate}
+                            onChange={(d) =>
+                              setAssignResponseDue(d ? toIsoDay(d) : '')
+                            }
+                            minDate={today}
+                            maxDate={reviewDueDate}
+                            disabled={busy}
+                          />
+                        </div>
+                        <div className="flex flex-col justify-end gap-1">
+                          <label className="text-[10px] font-semibold uppercase tracking-wide text-ink/50">
+                            {t('assignReviewDue')}
+                          </label>
+                          <DatePicker
+                            size="sm"
+                            value={reviewDueDate}
+                            onChange={(d) =>
+                              setAssignReviewDue(d ? toIsoDay(d) : '')
+                            }
+                            minDate={earliestReviewDate}
+                            disabled={busy}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[10px] font-semibold uppercase tracking-wide text-ink/50">
+                          {t('assignEditorInstructions')}
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={assignEditorInstructions}
+                          onChange={(e) =>
+                            setAssignEditorInstructions(e.target.value)
+                          }
+                          disabled={busy}
+                          maxLength={10000}
+                          placeholder={t('assignEditorInstructionsHint')}
+                          className="rounded-md border border-ink/15 bg-surface px-2 py-1 text-xs text-ink placeholder:text-ink/35 focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50 resize-none"
+                        />
+                      </div>
+                      <Button
+                        disabled={
+                          busy ||
+                          !reviewerPick.trim() ||
+                          selectedReviewer?.blockReason != null
+                        }
+                        onClick={() => void assignReviewer()}
+                        className="w-full text-xs font-bold"
+                      >
+                        {t('assignReviewer')}
+                      </Button>
+                    </>
+                  ) : null}
+                </div>
+              )}
+              {/* Set Status Box. A recommend-only section editor writes text instead. */}
+              {canRecordDecision &&
+              isActiveRound &&
+              canConfigureReviewForStatus ? (
+                <div className="rounded-xl border border-ink/10 dark:border-white/10 bg-paper/40 p-4 space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-ink/40">
+                    {tRound('decisionActions')}
+                  </h3>
+                  <p className="text-[10px] text-ink/50">
+                    {t('editorWorkflowColumnHint')}
+                  </p>
+                  <div className="flex flex-col gap-1 text-sm font-medium text-ink">
+                    <span id="status-select-label" className="sr-only">
+                      {t('setStatus')}
+                    </span>
+                    <SimpleSelect
+                      value={statusPick}
+                      onValueChange={setStatusPick}
+                      options={statuses.map((s) => ({
+                        value: s,
+                        label:
+                          s === 'rejected'
+                            ? sub.status === 'submitted'
+                              ? tSub('stRejectedDeskReject')
+                              : tSub('stRejectedPostReview')
+                            : submissionStatusLabel(s, tSub),
+                      }))}
+                      className="w-full"
+                      aria-labelledby="status-select-label"
+                    />
+                  </div>
+                  {statusPick === 'revisions_requested' && (
+                    <fieldset className="space-y-1.5">
+                      <legend className="text-xs font-semibold text-ink">
+                        {t('revisionSeverityLabel')}
+                      </legend>
+                      <p className="text-[10px] text-ink/50">
+                        {t('revisionSeverityHint')}
+                      </p>
+                      <div className="flex gap-2">
+                        {REVISION_SEVERITIES.map((sev) => (
+                          <label
+                            key={sev}
+                            className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-semibold transition-colors ${
+                              revisionSeverity === sev
+                                ? 'border-accent bg-accent/10 text-accent'
+                                : 'border-ink/15 dark:border-white/15 bg-paper text-ink/70 hover:border-accent/40'
+                            } ${busy ? 'pointer-events-none opacity-50' : ''}`}
+                          >
+                            <input
+                              type="radio"
+                              name="revision-severity"
+                              className="sr-only"
+                              checked={revisionSeverity === sev}
+                              disabled={busy}
+                              onChange={() => setRevisionSeverity(sev)}
+                            />
+                            {revisionSeverityLabel(sev, t)}
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  )}
+                  {isEditorDecisionStatus(statusPick) &&
+                    reviewerResponseFiles.length > 0 && (
+                      <fieldset className="space-y-1.5">
+                        <legend className="text-xs font-semibold text-ink">
+                          {t('releaseFilesLabel')}
+                        </legend>
+                        <p className="text-[10px] text-ink/50">
+                          {t('releaseFilesHint')}
+                        </p>
+                        <ul className="space-y-1.5">
+                          {reviewerResponseFiles.map((f) => {
+                            const alreadyReleased =
+                              f.releasedToAuthorAt != null;
+                            return (
+                              <li key={f.id}>
+                                <label
+                                  className={`flex items-start gap-2 rounded-lg border border-ink/10 dark:border-white/10 bg-paper px-3 py-2 text-[11px] ${
+                                    alreadyReleased || busy
+                                      ? 'opacity-60'
+                                      : 'cursor-pointer hover:border-accent/40'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    className="mt-0.5 size-3.5 accent-[var(--accent)]"
+                                    disabled={busy || alreadyReleased}
+                                    checked={
+                                      alreadyReleased ||
+                                      releaseFileIds.includes(f.id)
+                                    }
+                                    onChange={(e) =>
+                                      setReleaseFileIds((prev) =>
+                                        e.target.checked
+                                          ? [...prev, f.id]
+                                          : prev.filter((id) => id !== f.id),
+                                      )
+                                    }
+                                  />
+                                  <span className="min-w-0">
+                                    <span className="block font-semibold text-ink">
+                                      {reviewerLabelForFile(f)}
+                                    </span>
+                                    <span className="block truncate text-ink/50">
+                                      {f.originalName}
+                                    </span>
+                                    {alreadyReleased && (
+                                      <span className="block text-emerald-600 dark:text-emerald-400">
+                                        {t('releaseFilesAlreadyReleased')}
+                                      </span>
+                                    )}
+                                  </span>
+                                </label>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </fieldset>
+                    )}
+                  {isEditorDecisionStatus(statusPick) &&
+                    shareableReviews.length > 0 && (
+                      <fieldset className="space-y-2 rounded-lg border border-ink/10 p-3">
+                        <legend className="px-1 text-xs font-semibold text-ink">
+                          {t('releaseReviewsLabel')}
+                        </legend>
+                        <p className="text-xs text-ink/60">
+                          {t('releaseReviewsHint')}
+                        </p>
+                        <ul className="space-y-3">
+                          {shareableReviews.map((review) => {
+                            const name =
+                              review.assignment?.reviewer?.displayName?.trim() ||
+                              review.assignment?.reviewer?.email?.trim();
+                            return (
+                              <li key={review.id}>
+                                <label className="flex items-start gap-2 text-xs font-semibold text-ink">
+                                  <input
+                                    type="checkbox"
+                                    checked={releaseReviewIds.includes(
+                                      review.id,
+                                    )}
+                                    disabled={busy}
+                                    onChange={(event) =>
+                                      setReleaseReviewIds((ids) =>
+                                        event.target.checked
+                                          ? [...ids, review.id]
+                                          : ids.filter(
+                                              (id) => id !== review.id,
+                                            ),
+                                      )
+                                    }
+                                  />
+                                  {name
+                                    ? t('reviewFrom', { name })
+                                    : t('reviewReviewerUnknown')}
+                                </label>
+                                <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs text-ink/75">
+                                  {review.commentsForAuthor}
+                                </p>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </fieldset>
+                    )}
+                  {isEditorDecisionStatus(statusPick) && (
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="message-for-author"
+                        className="text-xs font-semibold text-ink"
+                      >
+                        {t('messageForAuthorLabel')}
+                      </label>
+                      <p className="text-[10px] text-ink/50">
+                        {t('messageForAuthorHint')}
+                      </p>
+                      <textarea
+                        id="message-for-author"
+                        value={messageForAuthor}
+                        onChange={(e) => setMessageForAuthor(e.target.value)}
+                        placeholder={t('messageForAuthorPlaceholder')}
+                        disabled={busy}
+                        rows={4}
+                        maxLength={4000}
+                        className="w-full rounded-lg border border-ink/15 dark:border-white/15 bg-paper px-3 py-2 text-xs text-ink placeholder:text-ink/40 focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50"
+                      />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy || statusPick === sub.status}
+                    onClick={() => {
+                      if (isEditorDecisionStatus(statusPick))
+                        setDecisionConfirmationRound(selectedRound);
+                      else void updateStatus(selectedRound);
+                    }}
+                    className="w-full rounded-xl bg-ink text-paper dark:bg-white dark:text-paper px-4 py-2.5 text-xs font-bold shadow-2xs hover:bg-ink/90 active:scale-[0.98] select-none transition-all duration-150 disabled:opacity-50"
+                  >
+                    {isEditorDecisionStatus(statusPick)
+                      ? tRound('recordDecision')
+                      : t('applyStatus')}
+                  </button>
+                </div>
+              ) : null}
+            </ReviewRounds>
+          )}
+
+          {sub && me && (
+            <CopyeditSection
+              files={sub.files ?? []}
+              submissionSlug={sub.slug}
+              submissionStatus={sub.status}
+              productionStartedAt={sub.productionStartedAt}
+              isAuthor={isAuthor}
+              isEditor={isEditorView}
+              permissions={me.permissions}
+              onReload={() => invalidateDetail(slug)}
+            />
+          )}
+          {sub.status !== 'draft' && (
+            <WorkflowDiscussions
+              key={sub.slug}
+              submissionSlug={sub.slug}
+              allowOrder={isEditorView}
+            />
+          )}
+        </div>
+
+        {/* Right Column (Sidebar Widgets) */}
+        <div className="lg:col-span-4 space-y-6">
+          {/* Author Submissions Readiness Checklist */}
+          {isAuthor &&
+            !isEditorView &&
+            (sub.status === 'draft' ||
+              sub.status === 'revisions_requested') && (
+              <div className="rounded-2xl border border-ink/10 dark:border-white/10 bg-surface p-6 shadow-xs space-y-6 relative overflow-hidden">
+                <div className="absolute -right-16 -top-16 size-36 rounded-full bg-accent/5 blur-2xl" />
+
+                <div className="flex items-center justify-between border-b border-ink/[0.06] dark:border-white/[0.06] pb-3">
+                  <h3 className="font-serif text-base font-semibold text-ink">
+                    {t('readinessTitle')}
+                  </h3>
+                  <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-bold text-accent uppercase tracking-wider">
+                    {progressPercent}%
+                  </span>
+                </div>
+
+                {/* Circular Progress and stats */}
+                <div className="flex items-center gap-4">
+                  <CircularProgress value={progressPercent} size={64} />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-xs font-semibold text-ink">
+                      {t('readinessRequirements')}
+                    </p>
+                    <p className="text-[11px] text-ink/50 leading-relaxed">
+                      {t('readinessProgress', {
+                        completed: completedSteps,
+                        total: totalSteps,
+                      })}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Task list */}
+                <ul className="space-y-3 pt-2 text-xs">
+                  <li className="flex items-center gap-3">
+                    <span
+                      className={`flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${
+                        hasTitle && hasAbstract
+                          ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : 'border-ink/20 dark:border-white/20 bg-paper text-transparent'
+                      }`}
+                    >
+                      ✓
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-ink">
+                        {t('readinessEnglishTitleAbstract')}
+                      </p>
+                      <p className="text-[10px] text-ink/50">
+                        {t('readinessEnglishHint')}
+                      </p>
+                    </div>
+                  </li>
+
+                  <li className="flex items-center gap-3">
+                    <span
+                      className={`flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${
+                        sub.titleAr?.trim() && sub.abstractAr?.trim()
+                          ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : 'border-ink/10 dark:border-white/10 bg-paper/30 text-transparent'
+                      }`}
+                    >
+                      ✓
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-ink/80">
+                        {t('readinessArabicTitleAbstract')}{' '}
+                        <span className="text-[10px] font-normal text-ink/40">
+                          ({t('readinessOptional')})
+                        </span>
+                      </p>
+                      <p className="text-[10px] text-ink/40">
+                        {t('readinessArabicHint')}
+                      </p>
+                    </div>
+                  </li>
+
+                  <li className="flex items-center gap-3">
+                    <span
+                      className={`flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${
+                        hasManuscript
+                          ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : 'border-ink/20 dark:border-white/20 bg-paper text-transparent'
+                      }`}
+                    >
+                      ✓
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-ink">
+                        {t('readinessManuscriptFile')}
+                      </p>
+                      <p className="text-[10px] text-ink/50">
+                        {hasManuscript
+                          ? hasConstructorDraft
+                            ? t('readinessConstructorDraft')
+                            : t('readinessUploadedDocument')
+                          : t('readinessNoFile')}
+                      </p>
+                    </div>
+                  </li>
+                </ul>
+
+                {/* Submit Section inside Checklist */}
+                {canEditConstructor && (
+                  <div className="pt-4 border-t border-ink/[0.06] dark:border-white/[0.06] space-y-3">
+                    <p className="text-[10px] text-ink/50 leading-relaxed">
+                      {t('submitIrreversibleHint')}
+                    </p>
+                    <Button
+                      disabled={submitDisabled}
+                      onClick={() =>
+                        handleSubmitClick(() => void submitForReview())
+                      }
+                      className="w-full py-3 text-xs font-bold"
+                    >
+                      {effectiveSubmitButtonLabel}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+          {/* Author Submission Workflow Stage Tracker */}
+          {isAuthor && !isEditorView && sub.status !== 'draft' && (
+            <SubmissionStatusTimeline
+              status={sub.status}
+              productionStartedAt={sub.productionStartedAt}
+              revisionSeverity={sub.revisionSeverity}
+              revisionRound={sub.revisionRound}
+              reviewProgress={sub.reviewProgress}
+              reviewProgressSummary={sub.reviewProgressSummary}
+              locale={locale}
+            />
+          )}
+
+          {/* Editor Command Center in Sidebar */}
+          {isEditorView && (
+            <div className="rounded-2xl border border-ink/10 dark:border-white/10 bg-surface p-6 shadow-xs space-y-6 relative overflow-hidden">
+              <div className="absolute -right-16 -top-16 size-36 rounded-full bg-accent/5 blur-2xl" />
+
+              <div className="flex items-center justify-between border-b border-ink/[0.06] dark:border-white/[0.06] pb-3">
+                <h2 className="font-serif text-base font-semibold text-ink">
+                  {t('editorCommandCenter')}
+                </h2>
+                <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[9px] font-bold text-accent uppercase tracking-wider">
+                  {t('editorAdminBadge')}
+                </span>
+              </div>
+
+              <SectionAssignmentPanel
+                submission={sub}
+                meId={me.id}
+                canRecordDecision={canRecordDecision}
+              />
+
+              {isPublishedSubmission &&
+                me.permissions.includes(
+                  PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
+                ) && (
+                  <div className="rounded-xl border border-red-200/80 dark:border-red-900/50 bg-red-50/60 dark:bg-red-950/20 p-4 space-y-2">
+                    <p className="text-[10px] leading-relaxed text-ink/65">
+                      {t('retractHint')}
+                    </p>
+                    <Button
+                      variant="danger-soft"
+                      disabled={busy}
+                      onClick={() => setRetractConfirmOpen(true)}
+                      className="w-full text-xs font-bold"
+                    >
+                      {t('retractButton')}
+                    </Button>
+                  </div>
+                )}
+
+              <ReviewerStatsDialog
+                slug={sub.slug}
+                reviewerId={statsReviewerId}
+                onOpenChange={(o) => {
+                  if (!o) setStatsReviewerId(null);
+                }}
+              />
             </div>
           )}
         </div>

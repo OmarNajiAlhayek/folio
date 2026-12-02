@@ -58,6 +58,10 @@ import { SubmissionAiService } from './submission-ai.service';
 import { PreSubmitAnalysisService } from './pre-submit-analysis.service';
 import { claimStatusTransition } from './claim-status-transition';
 import {
+  assertExpectedReviewRound,
+  updateReviewRoundHistory,
+} from './review-round-history';
+import {
   DECISION_STATUS_TO_KIND,
   EDITOR_TRANSITIONS,
   resolveDetailedDecisionKind,
@@ -65,6 +69,8 @@ import {
 } from './submission-workflow.constants';
 
 export type UpdateStatusOptions = {
+  expectedRound?: number;
+  expectedStatus?: SubmissionStatus;
   /** Required when moving to `revisions_requested`, rejected otherwise. */
   revisionSeverity?: RevisionSeverity;
   /** Reviewer `review_response` files to release to the author with this decision. */
@@ -660,8 +666,16 @@ export class SubmissionLifecycleService {
           s.id,
           previousStatus,
           SubmissionStatus.SUBMITTED,
+          s.revisionRound ?? 0,
         );
         s.status = SubmissionStatus.SUBMITTED;
+        s.reviewRoundHistory = updateReviewRoundHistory(s.reviewRoundHistory, {
+          round: s.revisionRound ?? 0,
+          submittedAt: new Date().toISOString(),
+          ...(isResubmission
+            ? { authorResponse: s.authorResponseToReviewers }
+            : {}),
+        });
         const saved = await submissionRepo.save(s);
         const editorIds = await this.routing.routeOnSubmit(em, saved, user.sub);
         const created = await this.events.enqueueSubmissionSubmittedForEditors(
@@ -781,6 +795,17 @@ export class SubmissionLifecycleService {
     const s = await this.access.getBySlugOrThrow(slug);
     await this.access.assertStaffSubmissionScope(s, user);
     await this.access.assertCanRecordDecision(s, user);
+    const round = s.revisionRound ?? 0;
+    assertExpectedReviewRound(options?.expectedRound, round);
+    if (
+      options?.expectedStatus !== undefined &&
+      options.expectedStatus !== s.status
+    ) {
+      throw new ConflictException({
+        message: 'The review status has changed. Reload and try again.',
+        code: 'SUBMISSION_STATUS_CONFLICT',
+      });
+    }
     const allowed = EDITOR_TRANSITIONS[s.status];
     if (!allowed?.includes(next)) {
       throw new BadRequestException({
@@ -846,14 +871,29 @@ export class SubmissionLifecycleService {
         const submissionRepo = em.getRepository(Submission);
         // Claim the transition before anything observable happens. Two editors
         // deciding at once must not both send the author a decision letter.
-        await claimStatusTransition(em, s.id, previousStatus, next);
+        await claimStatusTransition(em, s.id, previousStatus, next, round);
+        if (next === SubmissionStatus.UNDER_REVIEW) {
+          await this.files.captureReviewPackage(em, s.id, round);
+          const current = await submissionRepo.findOneOrFail({
+            where: { id: s.id },
+            select: ['reviewMethod'],
+          });
+          s.reviewMethod = current.reviewMethod;
+          s.reviewRoundHistory = updateReviewRoundHistory(
+            s.reviewRoundHistory,
+            {
+              round,
+              reviewMethod: s.reviewMethod,
+            },
+          );
+        }
         let sharedReviews: Review[] = [];
         if (releaseReviewIds.length > 0) {
           const reviews = em.getRepository(Review);
           sharedReviews = await reviews.find({
             where: {
               id: In(releaseReviewIds),
-              assignment: { submissionId: s.id },
+              assignment: { submissionId: s.id, round },
               releasedToAuthorAt: IsNull(),
             },
             select: ['id', 'commentsForAuthor'],
@@ -875,6 +915,18 @@ export class SubmissionLifecycleService {
         }
         s.status = next;
         if (decisionKind) {
+          s.reviewRoundHistory = updateReviewRoundHistory(
+            s.reviewRoundHistory,
+            {
+              round,
+              decision: {
+                kind: decisionKind,
+                revisionSeverity: revisionSeverity ?? null,
+                message: trimmedMessage || null,
+                recordedAt: new Date().toISOString(),
+              },
+            },
+          );
           s.messageForAuthor = trimmedMessage || null;
           s.lastDecisionKind = detailedDecisionKind;
           if (isRevisionDecision) {
@@ -890,12 +942,24 @@ export class SubmissionLifecycleService {
         if (releaseReviewFileIds.length > 0) {
           // Ids that do not resolve to a reviewer file on this submission are
           // ignored rather than failing the decision.
-          const result = await em.getRepository(SubmissionFile).update(
-            {
+          const fileRepo = em.getRepository(SubmissionFile);
+          const eligibleFiles = await fileRepo.find({
+            where: {
               id: In(releaseReviewFileIds),
               submissionId: saved.id,
               kind: 'review_response',
+              reviewAssignment: { round },
             },
+            select: ['id'],
+          });
+          if (eligibleFiles.length !== new Set(releaseReviewFileIds).size) {
+            throw new BadRequestException({
+              message: 'Select review files from this round',
+              code: 'INVALID_REVIEW_RELEASE_SELECTION',
+            });
+          }
+          const result = await fileRepo.update(
+            eligibleFiles.map(({ id }) => id),
             { releasedToAuthorAt: new Date(), releasedById: user.sub },
           );
           releasedReviewFileCount = result.affected ?? 0;

@@ -50,6 +50,10 @@ import { SubmissionAccessService } from './submission-access.service';
 import { SubmissionEventsService } from './submission-events.service';
 import { SubmissionFileService } from './submission-file.service';
 import {
+  assertExpectedReviewRound,
+  updateReviewRoundHistory,
+} from './review-round-history';
+import {
   ACTIVE_REVIEW_STATUSES,
   isAtReviewCapacity,
   isReviewerAvailable,
@@ -128,8 +132,9 @@ export class ReviewWorkflowService {
     const s = await this.access.getBySlugOrThrow(slug);
     await this.access.assertStaffSubmissionScope(s, user);
     this.access.assertSubmissionAllowsReviewConfiguration(s);
+    await this.submissionsRepo.save({ id: s.id, reviewMethod: method });
     s.reviewMethod = method;
-    return this.submissionsRepo.save(s);
+    return s;
   }
 
   async updateSubmissionFileStage(
@@ -144,7 +149,7 @@ export class ReviewWorkflowService {
     const file = await this.filesRepo.findOne({
       where: { id: fileId, submissionId: s.id },
     });
-    if (!file) {
+    if (!file || file.reviewPackageRound != null) {
       throw new NotFoundException({
         message: 'File not found',
         code: 'NOT_FOUND',
@@ -227,6 +232,7 @@ export class ReviewWorkflowService {
     options?: {
       assignmentSlug?: string;
       emitReviewerInvited?: boolean;
+      expectedRound?: number;
       responseDueAt?: string;
       reviewDueAt?: string;
       editorInstructions?: string;
@@ -239,6 +245,10 @@ export class ReviewWorkflowService {
     );
     const submission = await this.access.getBySlugOrThrow(submissionSlug);
     await this.access.assertStaffSubmissionScope(submission, editor);
+    assertExpectedReviewRound(
+      options?.expectedRound,
+      submission.revisionRound ?? 0,
+    );
     this.access.assertSubmissionAllowsReviewConfiguration(submission);
     if (!submission.slug) {
       throw new BadRequestException({
@@ -297,12 +307,19 @@ export class ReviewWorkflowService {
     return this.assignmentsRepo.manager
       .transaction(async (em) => {
         await this.assertReviewerCanTakeInvitation(em, reviewerId);
+        const round = submission.revisionRound ?? 0;
+        const current = await em.getRepository(Submission).findOneOrFail({
+          where: { id: submissionId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        assertExpectedReviewRound(round, current.revisionRound ?? 0);
+        this.access.assertSubmissionAllowsReviewConfiguration(current);
         const assignmentRepo = em.getRepository(ReviewAssignment);
         const activeDup = await assignmentRepo.findOne({
           where: {
             submissionId,
             reviewerId,
-            round: submission.revisionRound ?? 0,
+            round,
             status: In([
               AssignmentStatus.INVITED,
               AssignmentStatus.ACCEPTED,
@@ -319,7 +336,7 @@ export class ReviewWorkflowService {
         const row = assignmentRepo.create({
           submissionId,
           reviewerId,
-          round: submission.revisionRound ?? 0,
+          round,
           status: AssignmentStatus.INVITED,
           slug: assignmentSlug,
           assignedById: editor.sub,
@@ -333,7 +350,7 @@ export class ReviewWorkflowService {
           const n = await this.events.enqueueReviewerInvitedEvent(
             {
               assignment: saved,
-              submission,
+              submission: current,
               reviewer,
               editorId: editor.sub,
               editorFolioLocale,
@@ -382,18 +399,32 @@ export class ReviewWorkflowService {
         : [];
     const pending: Notification[] = [];
     const saved = await this.assignmentsRepo.manager.transaction(async (em) => {
+      const currentSubmission = submissionRow
+        ? await em.getRepository(Submission).findOneOrFail({
+            where: { id: assignment.submissionId },
+            lock: { mode: 'pessimistic_write' },
+          })
+        : null;
       const assignmentRepo = em.getRepository(ReviewAssignment);
       assignment.status = AssignmentStatus.ACCEPTED;
       assignment.respondedAt = new Date();
       const row = await assignmentRepo.save(assignment);
       let underReviewNotification: Notification | null = null;
-      if (submissionRow?.status === SubmissionStatus.SUBMITTED) {
-        await this.files.assertHasReviewManuscriptPackage(submissionRow.id);
-        const submittedCycleAt = submissionRow.updatedAt;
-        submissionRow.status = SubmissionStatus.UNDER_REVIEW;
+      if (
+        currentSubmission?.status === SubmissionStatus.SUBMITTED &&
+        (assignment.round ?? 0) === (currentSubmission.revisionRound ?? 0)
+      ) {
+        const round = assignment.round ?? 0;
+        await this.files.captureReviewPackage(em, currentSubmission.id, round);
+        const submittedCycleAt = currentSubmission.updatedAt;
+        currentSubmission.status = SubmissionStatus.UNDER_REVIEW;
+        currentSubmission.reviewRoundHistory = updateReviewRoundHistory(
+          currentSubmission.reviewRoundHistory,
+          { round, reviewMethod: currentSubmission.reviewMethod },
+        );
         const savedSubmission = await em
           .getRepository(Submission)
-          .save(submissionRow);
+          .save(currentSubmission);
         underReviewNotification =
           await this.events.enqueueSubmissionUnderReviewEvent(
             {
@@ -569,6 +600,7 @@ export class ReviewWorkflowService {
     const rows = await this.assignmentsRepo.find({
       where: { submissionId: sub.id },
       relations: ['reviewer'],
+      order: { assignedAt: 'ASC', id: 'ASC' },
     });
     return rows.map(reviewAssignmentToEditorJson);
   }
@@ -592,7 +624,7 @@ export class ReviewWorkflowService {
         : null,
     };
     if (sub) {
-      payload.submission = submissionToViewerJson(sub, 'reviewer');
+      payload.submission = submissionToViewerJson(sub, 'reviewer', a);
     }
     return payload;
   }
@@ -655,10 +687,7 @@ export class ReviewWorkflowService {
     return payload;
   }
 
-  async listReviews(
-    submissionSlug: string,
-    user: RequestUser,
-  ): Promise<Review[] | AuthorReviewPublicView[]> {
+  async listReviews(submissionSlug: string, user: RequestUser) {
     const submission = await this.submissionsRepo.findOne({
       where: { slug: submissionSlug },
     });
@@ -672,7 +701,7 @@ export class ReviewWorkflowService {
     const submissionId = submission.id;
     const assignments = await this.assignmentsRepo.find({
       where: { submissionId },
-      select: ['id', 'reviewerId'],
+      select: ['id', 'reviewerId', 'round'],
     });
     const ids = assignments.map((a) => a.id);
     if (ids.length === 0) {
@@ -681,14 +710,23 @@ export class ReviewWorkflowService {
     if (submission.authorId === user.sub) {
       const reviews = await this.reviewsRepo.find({
         where: { assignmentId: In(ids), releasedToAuthorAt: Not(IsNull()) },
-        select: ['id', 'commentsForAuthor', 'submittedAt'],
+        select: ['id', 'assignmentId', 'commentsForAuthor', 'submittedAt'],
         order: { submittedAt: 'ASC', id: 'ASC' },
       });
-      return reviews.map(({ id, commentsForAuthor, submittedAt }) => ({
-        id,
-        commentsForAuthor,
-        submittedAt,
-      }));
+      const rounds = new Map(assignments.map((a) => [a.id, a.round ?? 0]));
+      return reviews.map(
+        ({
+          id,
+          assignmentId,
+          commentsForAuthor,
+          submittedAt,
+        }): AuthorReviewPublicView => ({
+          id,
+          round: rounds.get(assignmentId) ?? 0,
+          commentsForAuthor,
+          submittedAt,
+        }),
+      );
     }
     const editorial = await this.access.hasEditorialAccess(submission, user);
     const relations = editorial
@@ -700,7 +738,12 @@ export class ReviewWorkflowService {
     });
 
     if (editorial) {
-      return reviews;
+      return reviews.map(({ assignment, ...review }) => ({
+        ...review,
+        assignment: assignment
+          ? reviewAssignmentToEditorJson(assignment)
+          : undefined,
+      }));
     }
 
     return reviews.filter(

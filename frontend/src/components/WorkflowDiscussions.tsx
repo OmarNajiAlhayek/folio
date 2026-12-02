@@ -52,6 +52,7 @@ function requestedDiscussion() {
 function DiscussionForm({
   base,
   stage,
+  expectedRound,
   thread,
   reply,
   onSaved,
@@ -59,6 +60,7 @@ function DiscussionForm({
 }: {
   base: string;
   stage: Stage;
+  expectedRound?: number;
   thread?: Discussion;
   reply?: boolean;
   onSaved: (id: string) => void;
@@ -93,7 +95,11 @@ function DiscussionForm({
     selected ??
     (thread
       ? members
-          .filter((p) => existingIds.includes(p.id) || (p.isSelf && existingIds.length < 2))
+          .filter(
+            (p) =>
+              existingIds.includes(p.id) ||
+              (p.isSelf && existingIds.length < 2),
+          )
           .map(({ id }) => id)
       : members
           .filter((p) => p.isSelf || p.assignmentReviewer)
@@ -116,6 +122,9 @@ function DiscussionForm({
     if (!reply) {
       data.set('subject', subject.trim());
       data.set('stage', stage);
+      if (!thread && expectedRound !== undefined) {
+        data.set('expectedRound', String(expectedRound));
+      }
       data.set('participantIds', JSON.stringify(participantIds));
     }
     for (const file of files) data.append('files', file);
@@ -265,10 +274,14 @@ export function DiscussionPanel({
   base,
   stage,
   allowOrder = false,
+  round,
+  allowCreate = true,
 }: {
   base: string;
   stage: Stage;
   allowOrder?: boolean;
+  round?: number;
+  allowCreate?: boolean;
 }) {
   const t = useTranslations('Discussions');
   const locale = useLocale();
@@ -285,8 +298,13 @@ export function DiscussionPanel({
     queryKey: ['workflowDiscussions', base, stage],
     queryFn: () => apiJson<Discussion[]>(`${base}?stage=${stage}`),
   });
-  const rows = list.data ?? [];
+  const allRows = list.data ?? [];
+  const rows =
+    round === undefined
+      ? allRows
+      : allRows.filter((thread) => thread.round === round);
   const current = rows.find((thread) => thread.id === openId);
+  const linkedThread = allRows.find((thread) => thread.id === openId);
 
   useEffect(() => {
     function openFromHash() {
@@ -305,6 +323,21 @@ export function DiscussionPanel({
         ?.scrollIntoView({ block: 'center' });
     }
   }, [current]);
+
+  useEffect(() => {
+    if (
+      round === undefined ||
+      !linkedThread ||
+      linkedThread.round === null ||
+      linkedThread.round === round ||
+      linkedThread.id !== requestedDiscussion()
+    )
+      return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('reviewRound')) return;
+    url.searchParams.set('reviewRound', String(linkedThread.round + 1));
+    window.history.replaceState(null, '', url);
+  }, [linkedThread, round]);
 
   function date(value: string) {
     return new Date(value).toLocaleString(locale, {
@@ -337,8 +370,10 @@ export function DiscussionPanel({
   }
 
   function move(index: number, offset: number) {
-    const ids = rows.map(({ id }) => id);
-    [ids[index], ids[index + offset]] = [ids[index + offset], ids[index]];
+    const ids = allRows.map(({ id }) => id);
+    const from = ids.indexOf(rows[index].id);
+    const to = ids.indexOf(rows[index + offset].id);
+    [ids[from], ids[to]] = [ids[to], ids[from]];
     void change(`${base}/order`, 'PATCH', { stage, ids });
   }
 
@@ -346,7 +381,7 @@ export function DiscussionPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-semibold">{t(stage)}</h3>
-        {!form && list.isSuccess && (
+        {allowCreate && !form && list.isSuccess && (
           <Button
             type="button"
             size="sm"
@@ -416,11 +451,13 @@ export function DiscussionPanel({
                       >
                         {thread.subject || t('untitled')}
                       </button>
-                      {allowOrder && thread.round !== null && (
-                        <span className="block text-xs text-ink/65">
-                          {t('round', { round: thread.round + 1 })}
-                        </span>
-                      )}
+                      {round === undefined &&
+                        allowOrder &&
+                        thread.round !== null && (
+                          <span className="block text-xs text-ink/65">
+                            {t('round', { round: thread.round + 1 })}
+                          </span>
+                        )}
                     </td>
                     <td className="p-2">{first?.author?.displayName ?? '—'}</td>
                     <td className="p-2 whitespace-nowrap">
@@ -467,6 +504,7 @@ export function DiscussionPanel({
         <DiscussionForm
           base={base}
           stage={stage}
+          expectedRound={round}
           onSaved={refresh}
           onCancel={() => setForm(undefined)}
         />
@@ -669,7 +707,8 @@ export function WorkflowDiscussions({
     return () => window.removeEventListener('hashchange', selectFromUrl);
   }, []);
 
-  const available = stages.data ?? [];
+  const available: Stage[] =
+    stages.data?.filter((item) => item !== 'review') ?? [];
   const stage =
     selected && available.includes(selected) ? selected : available.at(-1);
   if (!stage && stages.isSuccess) return null;
@@ -713,6 +752,36 @@ export function WorkflowDiscussions({
           allowOrder={allowOrder}
         />
       )}
+    </section>
+  );
+}
+
+export function ReviewRoundDiscussions({
+  submissionSlug,
+  round,
+  allowCreate,
+  allowOrder,
+}: {
+  submissionSlug: string;
+  round: number;
+  allowCreate: boolean;
+  allowOrder: boolean;
+}) {
+  const base = `/submissions/${encodeURIComponent(submissionSlug)}/discussions`;
+  const stages = useQuery({
+    queryKey: ['discussionStages', base],
+    queryFn: () => apiJson<Stage[]>(`${base}/stages`),
+  });
+  if (!stages.data?.includes('review')) return null;
+  return (
+    <section className="rounded-xl border border-ink/10 p-4">
+      <DiscussionPanel
+        base={base}
+        stage="review"
+        round={round}
+        allowOrder={allowOrder}
+        allowCreate={allowCreate}
+      />
     </section>
   );
 }

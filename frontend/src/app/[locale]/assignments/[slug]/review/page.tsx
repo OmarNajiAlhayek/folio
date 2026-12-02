@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  CircleX,
-  Paperclip,
-  Plus,
-  Trash2,
-} from 'lucide-react';
+import { CircleX, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Link, usePathname, useRouter } from '@/i18n/navigation';
@@ -380,7 +375,7 @@ export default function ReviewFormPage() {
     if (!subSlug) return;
     try {
       const blob = await apiBlob(
-        `/submissions/${encodeURIComponent(subSlug)}/files/${file.id}`,
+        `/submissions/${encodeURIComponent(subSlug)}/files/${file.id}?reviewAssignment=${encodeURIComponent(slug)}`,
       );
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -393,13 +388,54 @@ export default function ReviewFormPage() {
     }
   }
 
+  const reviewPackage =
+    sub?.files && sub.files.length > 0 ? (
+      <div className="mt-8">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+          {t('reviewPackageFiles')}
+        </h3>
+        <ul className="mt-3 space-y-2">
+          {sub.files.map((file) => (
+            <li
+              key={file.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink/10 bg-paper/50 px-3 py-2 text-sm"
+            >
+              <span
+                className="min-w-0 truncate text-ink"
+                title={file.originalName}
+              >
+                {file.originalName}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void downloadReviewFile(file)}
+              >
+                {t('downloadFile')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : (
+      <p className="mt-5 text-sm text-ink/70">
+        {t('reviewPackageUnavailable')}
+      </p>
+    );
+
   const showForm =
     assignment && assignment.status === 'accepted' && !contextMissing;
   const submittedReview = assignment?.review;
 
   const discussionSection = (
-    <section id="discussions-heading" className="rounded-xl border border-ink/10 bg-paper/50 p-5">
-      <DiscussionPanel base={`/assignments/${encodeURIComponent(slug)}/discussions`} stage="review" />
+    <section
+      id="discussions-heading"
+      className="rounded-xl border border-ink/10 bg-paper/50 p-5"
+    >
+      <DiscussionPanel
+        base={`/assignments/${encodeURIComponent(slug)}/discussions`}
+        stage="review"
+      />
     </section>
   );
 
@@ -470,99 +506,99 @@ export default function ReviewFormPage() {
           </div>
         )}
 
-      {!pageLoading &&
-        !contextError &&
-        assignment?.status === 'completed' && (
-          <section className="mt-8 rounded-xl border border-ink/10 bg-surface p-5 shadow-sm sm:p-8">
-            <header>
-              <span className="inline-flex rounded-full bg-green-500/10 px-2.5 py-0.5 text-xs font-semibold text-green-800 dark:text-green-300">
-                {t('completedHeading')}
-              </span>
-              <h1
-                className="mt-3 font-serif text-2xl font-semibold text-ink"
-                dir="auto"
-              >
-                {sub?.title ?? tAssignments('submissionFallback')}
-              </h1>
-              <p className="mt-1 text-sm text-ink/65">
-                {t('reviewRoundBadge', { round: (assignment.round ?? 0) + 1 })}
-              </p>
-            </header>
-            {submittedReview && (
-              <>
-                <dl className="mt-6 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-lg bg-paper px-4 py-3">
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
-                      {t('completedRecommendation')}
-                    </dt>
-                    <dd className="mt-1 text-sm font-medium text-ink">
-                      {recLabel(
-                        submittedReview.recommendation as Rec | 'revisions',
-                      ) ?? submittedReview.recommendation}
-                    </dd>
-                  </div>
-                  <div className="rounded-lg bg-paper px-4 py-3">
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
-                      {t('completedAt')}
-                    </dt>
-                    <dd className="mt-1 text-sm font-medium text-ink">
-                      <time dateTime={submittedReview.submittedAt}>
-                        {new Date(
-                          submittedReview.submittedAt,
-                        ).toLocaleDateString(locale, { dateStyle: 'long' })}
-                      </time>
-                    </dd>
-                  </div>
-                </dl>
-                {(['commentsForAuthor', 'commentsToEditorOnly'] as const).map(
-                  (field) => (
-                    <div key={field} className="mt-6 border-t border-ink/10 pt-5">
-                      <h2 className="text-sm font-semibold text-ink">
-                        {t(field)}
-                      </h2>
-                      {submittedReview[field]?.trim() ? (
-                        <p
-                          dir="auto"
-                          className="mt-2 whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-ink"
-                        >
-                          {submittedReview[field]}
-                        </p>
-                      ) : (
-                        <p className="mt-2 text-sm text-ink/60">
-                          {t('completedNoComments')}
-                        </p>
+      {!pageLoading && !contextError && assignment?.status === 'completed' && (
+        <section className="mt-8 rounded-xl border border-ink/10 bg-surface p-5 shadow-sm sm:p-8">
+          <header>
+            <span className="inline-flex rounded-full bg-green-500/10 px-2.5 py-0.5 text-xs font-semibold text-green-800 dark:text-green-300">
+              {t('completedHeading')}
+            </span>
+            <h1
+              className="mt-3 font-serif text-2xl font-semibold text-ink"
+              dir="auto"
+            >
+              {sub?.title ?? tAssignments('submissionFallback')}
+            </h1>
+            <p className="mt-1 text-sm text-ink/65">
+              {t('reviewRoundBadge', { round: (assignment.round ?? 0) + 1 })}
+            </p>
+          </header>
+          {reviewPackage}
+          {submittedReview && (
+            <>
+              <dl className="mt-6 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg bg-paper px-4 py-3">
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+                    {t('completedRecommendation')}
+                  </dt>
+                  <dd className="mt-1 text-sm font-medium text-ink">
+                    {recLabel(
+                      submittedReview.recommendation as Rec | 'revisions',
+                    ) ?? submittedReview.recommendation}
+                  </dd>
+                </div>
+                <div className="rounded-lg bg-paper px-4 py-3">
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+                    {t('completedAt')}
+                  </dt>
+                  <dd className="mt-1 text-sm font-medium text-ink">
+                    <time dateTime={submittedReview.submittedAt}>
+                      {new Date(submittedReview.submittedAt).toLocaleDateString(
+                        locale,
+                        { dateStyle: 'long' },
                       )}
-                    </div>
-                  ),
-                )}
-                {sub?.slug && (submittedReview.files?.length ?? 0) > 0 && (
-                  <div className="mt-6 border-t border-ink/10 pt-5">
+                    </time>
+                  </dd>
+                </div>
+              </dl>
+              {(['commentsForAuthor', 'commentsToEditorOnly'] as const).map(
+                (field) => (
+                  <div key={field} className="mt-6 border-t border-ink/10 pt-5">
                     <h2 className="text-sm font-semibold text-ink">
-                      {t('completedAttachments')}
+                      {t(field)}
                     </h2>
-                    <ul className="mt-3 space-y-2">
-                      {submittedReview.files.map((file) => (
-                        <li key={file.id}>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => void downloadReviewFile(file)}
-                            className="h-auto max-w-full justify-start gap-2 whitespace-normal text-start"
-                          >
-                            <Paperclip className="size-4 shrink-0" aria-hidden />
-                            <span dir="auto" className="min-w-0 wrap-break-word">
-                              {file.originalName}
-                            </span>
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
+                    {submittedReview[field]?.trim() ? (
+                      <p
+                        dir="auto"
+                        className="mt-2 whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-ink"
+                      >
+                        {submittedReview[field]}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-sm text-ink/60">
+                        {t('completedNoComments')}
+                      </p>
+                    )}
                   </div>
-                )}
-              </>
-            )}
-          </section>
-        )}
+                ),
+              )}
+              {sub?.slug && (submittedReview.files?.length ?? 0) > 0 && (
+                <div className="mt-6 border-t border-ink/10 pt-5">
+                  <h2 className="text-sm font-semibold text-ink">
+                    {t('completedAttachments')}
+                  </h2>
+                  <ul className="mt-3 space-y-2">
+                    {submittedReview.files.map((file) => (
+                      <li key={file.id}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void downloadReviewFile(file)}
+                          className="h-auto max-w-full justify-start gap-2 whitespace-normal text-start"
+                        >
+                          <Paperclip className="size-4 shrink-0" aria-hidden />
+                          <span dir="auto" className="min-w-0 wrap-break-word">
+                            {file.originalName}
+                          </span>
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
 
       {!pageLoading && !contextError && assignment?.status === 'completed' && (
         <div className="mt-6">{discussionSection}</div>
@@ -736,36 +772,7 @@ export default function ReviewFormPage() {
                 </p>
               )}
 
-              {/* Download review package */}
-              {sub?.files && sub.files.length > 0 ? (
-                <div className="mt-8">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-ink/50">
-                    {t('reviewPackageFiles')}
-                  </h3>
-                  <ul className="mt-3 space-y-2">
-                    {sub.files.map((file) => (
-                      <li
-                        key={file.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink/10 bg-paper/50 px-3 py-2 text-sm"
-                      >
-                        <span
-                          className="min-w-0 truncate text-ink"
-                          title={file.originalName}
-                        >
-                          {file.originalName}
-                        </span>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => void downloadReviewFile(file)}
-                        >
-                          {t('downloadFile')}
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
+              {reviewPackage}
 
               {/* Upload review response file */}
               <div className="mt-8 border-t border-ink/8 pt-6">
