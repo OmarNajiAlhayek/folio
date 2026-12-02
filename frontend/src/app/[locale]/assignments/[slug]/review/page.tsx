@@ -1,5 +1,6 @@
 'use client';
 
+import { GuideLink } from '@/components/guide-link';
 import { CircleX, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useId, useState } from 'react';
@@ -518,6 +519,7 @@ export default function ReviewFormPage() {
             >
               {sub?.title ?? tAssignments('submissionFallback')}
             </h1>
+            <GuideLink article="reviewers" />
             <p className="mt-1 text-sm text-ink/65">
               {t('reviewRoundBadge', { round: (assignment.round ?? 0) + 1 })}
             </p>

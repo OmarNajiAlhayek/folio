@@ -167,6 +167,18 @@ export class SubmissionsController {
     return this.submissionsService.findAllForUser(user, s);
   }
 
+  @Get('author/next-actions')
+  @Permissions(PERMISSION_SLUGS.SUBMISSION_MANAGE_OWN)
+  listAuthorNextActions(@CurrentUser() user: RequestUser) {
+    return this.submissionsService.listAuthorNextActions(user.sub);
+  }
+
+  @Get('author/manuscripts')
+  @Permissions(PERMISSION_SLUGS.SUBMISSION_MANAGE_OWN)
+  listAuthorManuscripts(@CurrentUser() user: RequestUser) {
+    return this.submissionsService.findOwnSubmissions(user.sub);
+  }
+
   @Post(':slug/corpus-similarity/jobs')
   @Permissions(...SUBMISSION_READ_PERMISSIONS)
   startCorpusSimilarityJob(

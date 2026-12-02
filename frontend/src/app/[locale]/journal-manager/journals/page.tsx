@@ -1,5 +1,6 @@
 'use client';
 
+import { GuideLink } from '@/components/guide-link';
 import { BookCopy } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
@@ -176,6 +177,7 @@ export default function JournalSettingsPage() {
       <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
         {t('title')}
       </h1>
+      <GuideLink article="journal-managers" />
       <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink/70">
         {t('hint')}
       </p>

@@ -16,6 +16,7 @@ import { notifyKeywordAddFailure } from '@/components/submission-keyword-suggest
 import { KeywordTagsInput } from '@/components/ui/keyword-tags-input';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
+import { GuideLink } from '@/components/guide-link';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FormField } from '@/components/ui/form-field';
 import { Input, inputFieldClass } from '@/components/ui/input';
@@ -233,6 +234,7 @@ function RegisterForm() {
             </p>
           </div>
 
+          <GuideLink article="account" openInNewTab />
           <form
             onSubmit={handleSubmit(onSubmit)}
             className="flex flex-col gap-4"

@@ -1,5 +1,6 @@
 'use client';
 
+import { GuideLink } from '@/components/guide-link';
 import { useTranslations } from 'next-intl';
 
 import { useCallback, useEffect, useState } from 'react';
@@ -272,6 +273,7 @@ export default function CopyeditWorkbenchPage() {
         <h1 className="font-serif text-2xl font-semibold text-ink">
           {sub?.title ?? t('submissionFallback')}
         </h1>
+        <GuideLink article="copyeditors" />
 
         <p className="mt-1 text-sm text-ink/65">
           {t(`assignmentStatus_${row.status}` as 'assignmentStatus_active')}

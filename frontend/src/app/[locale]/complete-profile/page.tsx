@@ -8,6 +8,7 @@ import { useForm } from 'react-hook-form';
 import { apiJson } from '@/lib/api';
 import { isValidOrcidId } from '@/lib/orcid';
 import { useMe } from '@/lib/queries/auth';
+import { GuideLink } from '@/components/guide-link';
 import { queryKeys } from '@/lib/query-keys';
 import { useToastApiError } from '@/lib/use-toast-api-error';
 import { PAGE_SHELL } from '@/lib/page-shell';
@@ -119,6 +120,7 @@ export default function CompleteProfilePage() {
         <h1 className="font-serif text-2xl font-bold text-ink">{t('title')}</h1>
         <p className="mt-2 text-sm text-ink/70">{t('subtitle')}</p>
 
+        <GuideLink article="account" openInNewTab />
         <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
           <FormField label={t('displayName')} error={errors.displayName}>
             <input

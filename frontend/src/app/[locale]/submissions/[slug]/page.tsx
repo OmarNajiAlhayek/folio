@@ -120,6 +120,7 @@ import {
   usePatchSubmission,
 } from '@/lib/queries/submissions';
 import { CopyeditSection } from '@/components/copyedit/CopyeditSection';
+import { GuideLink } from '@/components/guide-link';
 import { CorpusSimilarityPanel } from '@/components/corpus-similarity-panel';
 import { ReviewerSuggestionsPanel } from '@/components/reviewer-suggestions-panel';
 import {
@@ -443,6 +444,14 @@ function SubmissionDetail() {
   const detail = detailQuery.data;
   const me = detail?.me ?? null;
   const sub = detail?.sub ?? null;
+  const resolvedSubmissionId = sub?.id;
+  useEffect(() => {
+    if (!resolvedSubmissionId) return;
+    const hash = window.location.hash;
+    if (hash === '#review-rounds' || hash === '#copyediting') {
+      document.getElementById(hash.slice(1))?.scrollIntoView();
+    }
+  }, [resolvedSubmissionId]);
   const reviewsError = detail?.reviewsLoadFailed
     ? t('reviewsLoadFailed')
     : null;
@@ -1542,6 +1551,21 @@ function SubmissionDetail() {
       />
 
       {/* Premium Glassmorphic Workspace Hero Header */}
+      {isAuthor && (
+        <div className="mb-2">
+          <GuideLink
+            article={
+              sub.status === 'revisions_requested'
+                ? 'revise-manuscript'
+                : sub.status === 'copyediting'
+                  ? 'author-copyediting'
+                  : sub.status === 'draft'
+                    ? 'submit-manuscript'
+                    : 'track-manuscript'
+            }
+          />
+        </div>
+      )}
       <header className="relative overflow-hidden rounded-2xl border border-ink/10 dark:border-white/10 bg-surface/60 dark:bg-white/5 backdrop-blur-md p-6 sm:p-8 shadow-xs hover:border-accent/15 transition-all duration-300">
         <div className="absolute -right-20 -top-20 size-48 rounded-full bg-accent/5 blur-3xl" />
         <div className="absolute -left-20 -bottom-20 size-48 rounded-full bg-accent-2/5 blur-3xl" />

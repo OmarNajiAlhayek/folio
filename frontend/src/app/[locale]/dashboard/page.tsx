@@ -45,6 +45,8 @@ import {
 import { formatSubmissionUpdatedAt } from '@/lib/submission-list-ui';
 import { ActiveSessionsCard } from '@/components/active-sessions-card';
 import { OrcidAccountCard } from '@/components/orcid-account-card';
+import { AuthorOnboarding } from '@/components/author-onboarding';
+import { GuideLink } from '@/components/guide-link';
 
 function RowChevron() {
   return (
@@ -60,7 +62,9 @@ type ReviewInviteRow = {
   slug: string | null;
   status: string;
   assignedAt?: string;
-  submission?: { title: string };
+  reviewDueAt?: string | null;
+  journal?: { titleAr: string; titleEn: string };
+  submission?: { title: string; status: string };
 };
 
 type RoleInviteRow = JournalInvitationRecord & {
@@ -142,6 +146,7 @@ export default function DashboardPage() {
   const meQuery = useMe();
   const me = meQuery.data ?? null;
   const [reviewInvites, setReviewInvites] = useState<ReviewInviteRow[]>([]);
+  const [activeReviews, setActiveReviews] = useState<ReviewInviteRow[]>([]);
   const tStatus = useTranslations('InvitationStatus');
   const [showHistory, setShowHistory] = useState(false);
   const roleQuery = useQuery({
@@ -195,14 +200,21 @@ export default function DashboardPage() {
           .then((rows) => {
             if (!cancelled) {
               setReviewInvites(rows.filter((r) => r.status === 'invited'));
+              setActiveReviews(rows.filter(
+                (r) => r.status === 'accepted' && r.slug && r.submission?.status === 'under_review',
+              ));
             }
           })
           .catch(() => {
-            if (!cancelled) setReviewInvites([]);
+            if (!cancelled) {
+              setReviewInvites([]);
+              setActiveReviews([]);
+            }
           }),
       );
     } else if (!cancelled) {
       setReviewInvites([]);
+      setActiveReviews([]);
     }
 
     Promise.all(loads).finally(() => {
@@ -439,6 +451,42 @@ export default function DashboardPage() {
           aria-hidden
         />
       </header>
+
+      {canBrowseAuthorSubmissionsNav(me.permissions) && <AuthorOnboarding userId={me.id} />}
+      {canAssignments && activeReviews.length > 0 && (
+        <section className="mb-8 rounded-2xl border border-ink/10 bg-surface p-5 sm:p-6">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4">
+            <h2 className="font-serif text-2xl font-semibold text-ink">{t('activeReviews')}</h2>
+            <GuideLink article="reviewers" />
+          </div>
+          <ul className="divide-y divide-ink/10">
+            {activeReviews.map((review) => (
+              <li key={review.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div>
+                  <p className="font-medium text-ink" dir="auto">
+                    {review.submission?.title ?? t('untitledSubmission')}
+                  </p>
+                  {review.journal && (
+                    <p className="mt-1 text-xs text-ink/65" dir="auto">
+                      {locale === 'ar' ? review.journal.titleAr : review.journal.titleEn}
+                    </p>
+                  )}
+                  {review.reviewDueAt && (
+                    <p className="mt-1 text-xs text-ink/65">
+                      {t('reviewDeadline', { date: formatSubmissionUpdatedAt(review.reviewDueAt, locale) })}
+                    </p>
+                  )}
+                </div>
+                <Button asChild size="sm">
+                  <Link href={`/assignments/${encodeURIComponent(review.slug!)}/review`}>
+                    {t('continueReview')}
+                  </Link>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Top Section Grid: Hero Profile Workspace Card + Quick Actions */}
       <div className="grid gap-6 lg:grid-cols-12 mb-8">
@@ -799,6 +847,11 @@ export default function DashboardPage() {
                             >
                               {r.submission?.title ?? t('untitledSubmission')}
                             </p>
+                            {r.journal && (
+                              <p className="mt-1 text-xs text-ink/65" dir="auto">
+                                {locale === 'ar' ? r.journal.titleAr : r.journal.titleEn}
+                              </p>
+                            )}
                             {dateStr ? (
                               <p className="mt-1 text-[11px] text-ink/50 flex items-center gap-1">
                                 <span className="text-accent-2">📅</span>

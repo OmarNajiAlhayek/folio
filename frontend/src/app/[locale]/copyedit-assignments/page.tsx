@@ -1,5 +1,6 @@
 'use client';
 
+import { GuideLink } from '@/components/guide-link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
 import { usePathname, useRouter } from '@/i18n/navigation';
@@ -86,6 +87,7 @@ export default function CopyeditAssignmentsPage() {
         <h1 className="font-serif text-3xl font-semibold text-ink">
           {t('queueTitle')}
         </h1>
+        <GuideLink article="copyeditors" />
         <p className="mt-2 text-sm text-ink/70">{t('queueHint')}</p>
       </header>
 
