@@ -105,6 +105,7 @@ export function getNotificationVisuals(
       };
     case 'copyeditQueries':
     case 'review_discussion_message':
+    case 'discussion_message':
       return {
         bg: 'bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 border-amber-500/20',
         icon: MessageCircle,

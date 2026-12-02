@@ -8,6 +8,7 @@ import { ReminderDueHandler } from './reminder-due.handler';
 import { CopyeditAssignedHandler } from './copyedit-assigned.handler';
 import { CopyeditQueriesSentHandler } from './copyedit-queries-sent.handler';
 import { CopyeditAuthorReadyHandler } from './copyedit-author-ready.handler';
+import { DiscussionMessageHandler } from './discussion-message.handler';
 import { SubmissionSubmittedHandler } from './submission-submitted.handler';
 import { SubmissionDecisionHandler } from './submission-decision.handler';
 import { SubmissionUnderReviewHandler } from './submission-under-review.handler';
@@ -22,6 +23,7 @@ const consumerHandlerProviders = () => [
   { provide: CopyeditAssignedHandler, useValue: { handle: jest.fn() } },
   { provide: CopyeditQueriesSentHandler, useValue: { handle: jest.fn() } },
   { provide: CopyeditAuthorReadyHandler, useValue: { handle: jest.fn() } },
+  { provide: DiscussionMessageHandler, useValue: { handle: jest.fn() } },
   { provide: SubmissionSubmittedHandler, useValue: { handle: jest.fn() } },
   { provide: SubmissionDecisionHandler, useValue: { handle: jest.fn() } },
   { provide: SubmissionUnderReviewHandler, useValue: { handle: jest.fn() } },

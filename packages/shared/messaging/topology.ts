@@ -40,6 +40,7 @@ export type TopologyNames = {
   copyeditAssignedQueue: string;
   copyeditQueriesSentQueue: string;
   copyeditAuthorReadyQueue: string;
+  discussionMessageQueue: string;
   submissionSubmittedQueue: string;
   submissionDecisionQueue: string;
   submissionUnderReviewQueue: string;
@@ -65,6 +66,7 @@ export const DEFAULT_TOPOLOGY: TopologyNames = {
   copyeditAssignedQueue: 'email.copyedit_assigned',
   copyeditQueriesSentQueue: 'email.copyedit_queries_sent',
   copyeditAuthorReadyQueue: 'email.copyedit_author_ready',
+  discussionMessageQueue: 'email.discussion_message',
   submissionSubmittedQueue: 'email.submission_submitted',
   submissionDecisionQueue: 'email.submission_decision',
   submissionUnderReviewQueue: 'email.submission_under_review',
@@ -153,6 +155,19 @@ export async function assertTopology(
     names.copyeditQueriesSentQueue,
     names.exchange,
     'copyedit.queries_sent',
+  );
+
+  await channel.assertQueue(names.discussionMessageQueue, {
+    durable: true,
+    arguments: {
+      'x-dead-letter-exchange': names.dlx,
+      'x-dead-letter-routing-key': 'discussion.message.dead',
+    },
+  });
+  await channel.bindQueue(
+    names.discussionMessageQueue,
+    names.exchange,
+    'discussion.message',
   );
 
   await channel.assertQueue(names.copyeditAuthorReadyQueue, {

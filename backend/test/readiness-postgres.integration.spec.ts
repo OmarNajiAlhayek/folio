@@ -784,6 +784,7 @@ type ApprovalRow = {
           title: `Approved Galley Paper ${suffix}`,
           abstract: 'Testing explicit PDF approval and checksums.',
           status: SubmissionStatus.COPYEDITING,
+          productionStartedAt: new Date(),
         }),
       );
       const otherSubmission = await submissionsRepo.save(

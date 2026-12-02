@@ -19,6 +19,7 @@ export const NOTIFICATION_TYPE = {
   AI_CORPUS_SIMILARITY_FAILED: 'ai_corpus_similarity_failed',
   SECTION_EDITOR_ASSIGNED: 'section_editor_assigned',
   REVIEW_DISCUSSION_MESSAGE: 'review_discussion_message',
+  DISCUSSION_MESSAGE: 'discussion_message',
   SECTION_RECOMMENDATION_RECORDED: 'section_recommendation_recorded',
   REVIEW_FILE_RELEASED: 'review_file_released',
   ROLE_INVITATION_WITHDRAWN: 'role_invitation_withdrawn',
@@ -112,6 +113,10 @@ export const NOTIFICATION_I18N: Record<
   [NOTIFICATION_TYPE.REVIEW_DISCUSSION_MESSAGE]: {
     titleKey: 'Notifications.reviewDiscussionMessage.title',
     bodyKey: 'Notifications.reviewDiscussionMessage.body',
+  },
+  [NOTIFICATION_TYPE.DISCUSSION_MESSAGE]: {
+    titleKey: 'Notifications.discussionMessage.title',
+    bodyKey: 'Notifications.discussionMessage.body',
   },
   [NOTIFICATION_TYPE.SECTION_RECOMMENDATION_RECORDED]: {
     titleKey: 'Notifications.sectionRecommendationRecorded.title',

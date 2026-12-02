@@ -8,6 +8,7 @@ import { AdminModule } from '../admin/admin.module';
 import { CopyeditAssignedHandler } from './copyedit-assigned.handler';
 import { CopyeditQueriesSentHandler } from './copyedit-queries-sent.handler';
 import { CopyeditAuthorReadyHandler } from './copyedit-author-ready.handler';
+import { DiscussionMessageHandler } from './discussion-message.handler';
 import { SubmissionSubmittedHandler } from './submission-submitted.handler';
 import { SubmissionDecisionHandler } from './submission-decision.handler';
 import { SubmissionUnderReviewHandler } from './submission-under-review.handler';
@@ -25,6 +26,7 @@ import { FailedEmailRetryerService } from './failed-email-retryer.service';
     CopyeditAssignedHandler,
     CopyeditQueriesSentHandler,
     CopyeditAuthorReadyHandler,
+    DiscussionMessageHandler,
     SubmissionSubmittedHandler,
     SubmissionDecisionHandler,
     SubmissionUnderReviewHandler,

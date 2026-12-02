@@ -9,6 +9,7 @@ import {
   CopyeditAssignedEvent,
   CopyeditQueriesSentEvent,
   CopyeditAuthorReadyEvent,
+  DiscussionMessageEvent,
   SubmissionSubmittedEvent,
   SubmissionDecisionEvent,
   SubmissionUnderReviewEvent,
@@ -30,6 +31,7 @@ import { ReminderDueHandler } from './reminder-due.handler';
 import { CopyeditAssignedHandler } from './copyedit-assigned.handler';
 import { CopyeditQueriesSentHandler } from './copyedit-queries-sent.handler';
 import { CopyeditAuthorReadyHandler } from './copyedit-author-ready.handler';
+import { DiscussionMessageHandler } from './discussion-message.handler';
 import { SubmissionSubmittedHandler } from './submission-submitted.handler';
 import { SubmissionDecisionHandler } from './submission-decision.handler';
 import { SubmissionUnderReviewHandler } from './submission-under-review.handler';
@@ -49,6 +51,7 @@ export class ConsumersService implements OnModuleInit {
     private readonly copyeditAssigned: CopyeditAssignedHandler,
     private readonly copyeditQueriesSent: CopyeditQueriesSentHandler,
     private readonly copyeditAuthorReady: CopyeditAuthorReadyHandler,
+    private readonly discussionMessage: DiscussionMessageHandler,
     private readonly submissionSubmitted: SubmissionSubmittedHandler,
     private readonly submissionDecision: SubmissionDecisionHandler,
     private readonly submissionUnderReview: SubmissionUnderReviewHandler,
@@ -76,6 +79,9 @@ export class ConsumersService implements OnModuleInit {
     );
     await this.rabbit.consume(topology.copyeditAuthorReadyQueue, (msg) =>
       this.dispatch(msg, ROUTING_KEY.copyeditAuthorReady),
+    );
+    await this.rabbit.consume(topology.discussionMessageQueue, (msg) =>
+      this.dispatch(msg, ROUTING_KEY.discussionMessage),
     );
     await this.rabbit.consume(topology.submissionSubmittedQueue, (msg) =>
       this.dispatch(msg, ROUTING_KEY.submissionSubmitted),
@@ -171,6 +177,13 @@ export class ConsumersService implements OnModuleInit {
       ) {
         outcome = await this.copyeditAuthorReady.handle(
           event as CopyeditAuthorReadyEvent,
+        );
+      } else if (
+        routingKey === ROUTING_KEY.discussionMessage &&
+        event.type === 'DiscussionMessage'
+      ) {
+        outcome = await this.discussionMessage.handle(
+          event as DiscussionMessageEvent,
         );
       } else if (
         routingKey === ROUTING_KEY.submissionSubmitted &&

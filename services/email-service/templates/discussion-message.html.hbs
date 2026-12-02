@@ -1,0 +1,11 @@
+{{#if isArabic}}
+{{#> folio-email-layout dir="rtl" lang="ar"}}
+<p>وصلتك رسالة جديدة في إحدى مناقشات البحث.</p>
+{{> folio-email-button href=discussionUrl label="فتح النقاش" align="right"}}
+{{/folio-email-layout}}
+{{else}}
+{{#> folio-email-layout dir="ltr" lang="en"}}
+<p>You have a new message in a submission discussion.</p>
+{{> folio-email-button href=discussionUrl label="Open discussion" align="left"}}
+{{/folio-email-layout}}
+{{/if}}

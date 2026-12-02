@@ -23,6 +23,7 @@ import { ReviewConsensusPanel } from '@/components/ReviewConsensusPanel';
 import { SectionAssignmentPanel } from '@/components/section-assignment-panel';
 import { SubmissionStatusTimeline } from '@/components/submission-status-timeline';
 import { EditorAssignmentDiscussion } from '@/components/EditorAssignmentDiscussion';
+import { WorkflowDiscussions } from '@/components/WorkflowDiscussions';
 import { Spinner } from '@/components/ui/spinner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SkeletonLoadingStatus } from '@/components/ui/skeleton-loading-status';
@@ -1244,7 +1245,9 @@ export default function SubmissionDetailPage() {
       : sub.section.nameEn || sub.section.nameAr
     : null;
 
-  const statusLabel = submissionStatusLabel(sub.status, tSub);
+  const statusLabel = sub.status === 'copyediting' && sub.productionStartedAt
+    ? t('workflowProduction')
+    : submissionStatusLabel(sub.status, tSub);
   const tWfAny = tWf as unknown as (k: string) => string;
 
   // Checklist Calculations
@@ -2027,11 +2030,15 @@ export default function SubmissionDetailPage() {
               files={sub.files ?? []}
               submissionSlug={sub.slug}
               submissionStatus={sub.status}
+              productionStartedAt={sub.productionStartedAt}
               isAuthor={isAuthor}
               isEditor={isEditorView}
               permissions={me.permissions}
               onReload={() => invalidateDetail(slug)}
             />
+          )}
+          {sub.status !== 'draft' && (
+            <WorkflowDiscussions key={sub.slug} submissionSlug={sub.slug} allowOrder={isEditorView} />
           )}
         </div>
 
@@ -2205,6 +2212,7 @@ export default function SubmissionDetailPage() {
           {isAuthor && !isEditorView && sub.status !== 'draft' && (
             <SubmissionStatusTimeline
               status={sub.status}
+              productionStartedAt={sub.productionStartedAt}
               revisionSeverity={sub.revisionSeverity}
               revisionRound={sub.revisionRound}
               reviewProgress={sub.reviewProgress}

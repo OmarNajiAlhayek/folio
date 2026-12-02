@@ -89,6 +89,9 @@ export class User extends BaseEntity {
   @Column({ name: 'email_verified_at', type: 'timestamptz', nullable: true })
   emailVerifiedAt: Date | null;
 
+  @Column({ name: 'discussion_emails_enabled', type: 'boolean', default: true })
+  discussionEmailsEnabled: boolean;
+
   /**
    * `display_name` and `email` folded by `folio_normalize_search` — a Postgres
    * generated column, queried via raw SQL in the role-admin search only.

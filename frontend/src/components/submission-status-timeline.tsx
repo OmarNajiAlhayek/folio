@@ -14,6 +14,7 @@ import type {
 
 type Props = {
   status: string;
+  productionStartedAt?: string | null;
   revisionSeverity?: RevisionSeverity | null;
   revisionRound?: number;
   reviewProgress?: AuthorReviewerProgress[];
@@ -41,6 +42,7 @@ function formatDate(value: string | null, locale: string): string | null {
  */
 export function SubmissionStatusTimeline({
   status,
+  productionStartedAt,
   revisionSeverity,
   revisionRound = 0,
   reviewProgress,
@@ -53,6 +55,9 @@ export function SubmissionStatusTimeline({
   // there is no review left to wait for.
   const expected = rows.filter((r) => r.status !== 'declined').length;
   const done = reviewProgressSummary?.completed ?? 0;
+  const peerReviewDone = ['accepted', 'copyediting', 'published'].includes(
+    status,
+  );
 
   return (
     <div className="rounded-2xl border border-ink/10 dark:border-white/10 bg-surface p-6 shadow-xs space-y-5">
@@ -76,12 +81,12 @@ export function SubmissionStatusTimeline({
             className={`${DOT} border ${
               status === 'under_review' || status === 'revisions_requested'
                 ? 'border-blue-500 bg-blue-500 text-white animate-pulse'
-                : status === 'accepted' || status === 'published'
+                : peerReviewDone
                   ? 'border-emerald-500 bg-emerald-500 text-white'
                   : 'border-ink/20 dark:border-white/20 bg-paper text-ink/40'
             }`}
           >
-            {status === 'accepted' || status === 'published' ? '✓' : '2'}
+            {peerReviewDone ? '✓' : '2'}
           </span>
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <p
@@ -150,7 +155,7 @@ export function SubmissionStatusTimeline({
                 ? t('workflowPeerReviewActive')
                 : status === 'revisions_requested'
                   ? t('workflowPeerReviewRevisions')
-                  : status === 'accepted' || status === 'published'
+                  : peerReviewDone
                     ? t('workflowPeerReviewDone')
                     : t('workflowPeerReviewWaiting')}
             </p>
@@ -163,14 +168,18 @@ export function SubmissionStatusTimeline({
             className={`${DOT} border ${
               status === 'accepted'
                 ? 'border-emerald-500 bg-emerald-500 text-white animate-pulse'
-                : status === 'published'
+                : status === 'copyediting' || status === 'published'
                   ? 'border-emerald-500 bg-emerald-500 text-white'
                   : status === 'rejected'
                     ? 'border-rose-500 bg-rose-500 text-white'
                     : 'border-ink/20 dark:border-white/20 bg-paper text-ink/40'
             }`}
           >
-            {status === 'published' ? '✓' : status === 'rejected' ? '✕' : '3'}
+            {status === 'published' || status === 'copyediting'
+              ? '✓'
+              : status === 'rejected'
+                ? '✕'
+                : '3'}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <p
@@ -189,7 +198,7 @@ export function SubmissionStatusTimeline({
             )}
           </div>
           <p className="text-[10px] text-ink/50">
-            {status === 'accepted'
+            {status === 'accepted' || status === 'copyediting'
               ? t('workflowDecisionAccepted')
               : status === 'published'
                 ? t('workflowDecisionPublished')
@@ -206,7 +215,25 @@ export function SubmissionStatusTimeline({
           )}
         </div>
 
-        {/* Step 4: Published */}
+        {productionStartedAt && (
+          <div className="relative">
+            <span
+              className={`${DOT} border ${
+                status === 'published'
+                  ? 'border-emerald-500 bg-emerald-500 text-white'
+                  : 'border-blue-500 bg-blue-500 text-white'
+              }`}
+            >
+              {status === 'published' ? '✓' : '4'}
+            </span>
+            <p className="text-xs font-bold">{t('workflowProduction')}</p>
+            <p className="text-[10px] text-ink/50">
+              {formatDate(productionStartedAt, locale)}
+            </p>
+          </div>
+        )}
+
+        {/* Publication */}
         {status !== 'rejected' && (
           <div className="relative">
             <span
@@ -216,7 +243,7 @@ export function SubmissionStatusTimeline({
                   : 'border-ink/20 dark:border-white/20 bg-paper text-ink/40'
               }`}
             >
-              {status === 'published' ? '✓' : '4'}
+              {status === 'published' ? '✓' : productionStartedAt ? '5' : '4'}
             </span>
             <p
               className={`text-xs font-bold ${

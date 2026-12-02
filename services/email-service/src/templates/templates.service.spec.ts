@@ -18,15 +18,13 @@ describe('TemplatesService', () => {
     }) as EmailTemplateEntity;
 
   it('renders from DB row when present', async () => {
-    const findOne = jest
-      .fn()
-      .mockResolvedValue(
-        makeRow('reviewer-invited', {
-          subjectTemplate: 'Invite: {{submissionTitle}}',
-          htmlBody: '<b>{{reviewerDisplayName}}</b>',
-          textBody: 'Hi {{reviewerDisplayName}}',
-        }),
-      );
+    const findOne = jest.fn().mockResolvedValue(
+      makeRow('reviewer-invited', {
+        subjectTemplate: 'Invite: {{submissionTitle}}',
+        htmlBody: '<b>{{reviewerDisplayName}}</b>',
+        textBody: 'Hi {{reviewerDisplayName}}',
+      }),
+    );
     const repo = { findOne } as unknown as Repository<EmailTemplateEntity>;
     const svc = new TemplatesService(repo);
 
@@ -80,5 +78,22 @@ describe('TemplatesService', () => {
     await expect(svc.render('nope', 'en', {})).rejects.toThrow(
       /Unknown email template/,
     );
+  });
+
+  it('renders a localized discussion notice with an unescaped plain-text URL', async () => {
+    const repo = {
+      findOne: jest.fn().mockResolvedValue(null),
+    } as unknown as Repository<EmailTemplateEntity>;
+    const svc = new TemplatesService(repo);
+    const discussionUrl =
+      'https://folio.test/ar/submissions/paper?discussionStage=review#discussion-id';
+    const notice = await svc.render('discussion-message', 'ar', {
+      isArabic: true,
+      discussionUrl,
+    });
+    expect(notice.subject).toBe('رسالة نقاش جديدة');
+    expect(notice.text).toContain(discussionUrl);
+    expect(notice.html).toContain('فتح النقاش');
+    expect(notice.html).toContain('dir="rtl"');
   });
 });

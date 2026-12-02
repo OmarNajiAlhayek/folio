@@ -8,6 +8,7 @@ const EVENT_TYPE_TO_ROUTING: Record<string, string> = {
   CopyeditAssigned: ROUTING_KEY.copyeditAssigned,
   CopyeditQueriesSent: ROUTING_KEY.copyeditQueriesSent,
   CopyeditAuthorReady: ROUTING_KEY.copyeditAuthorReady,
+  DiscussionMessage: ROUTING_KEY.discussionMessage,
   SubmissionSubmitted: ROUTING_KEY.submissionSubmitted,
   SubmissionDecision: ROUTING_KEY.submissionDecision,
   SubmissionUnderReview: ROUTING_KEY.submissionUnderReview,

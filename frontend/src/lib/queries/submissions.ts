@@ -141,6 +141,7 @@ export type SubmissionRecord = {
   reviewProgress?: AuthorReviewerProgress[];
   reviewProgressSummary?: AuthorReviewProgressSummary;
   authorResponseToReviewers?: string | null;
+  productionStartedAt?: string | null;
   files?: SubmissionFileRow[];
   constructorContent?: unknown | null;
   reviewManuscriptPresentation?: {

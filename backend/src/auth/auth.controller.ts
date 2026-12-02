@@ -218,7 +218,11 @@ export class AuthController {
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth('JWT')
   patchMe(@CurrentUser() jwtUser: RequestUser, @Body() dto: PatchMeDto) {
-    return this.usersService.patchMe(jwtUser.sub, dto.preferredLocale);
+    return this.usersService.patchMe(
+      jwtUser.sub,
+      dto.preferredLocale,
+      dto.discussionEmailsEnabled,
+    );
   }
 
   @Post('verify-email/send')

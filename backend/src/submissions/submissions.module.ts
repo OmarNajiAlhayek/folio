@@ -6,6 +6,8 @@ import { ReviewAssignment } from '../entities/review-assignment.entity';
 import { Review } from '../entities/review.entity';
 import { ReviewDiscussion } from '../entities/review-discussion.entity';
 import { ReviewDiscussionMessage } from '../entities/review-discussion-message.entity';
+import { DiscussionParticipant } from '../entities/discussion-participant.entity';
+import { DiscussionAttachment } from '../entities/discussion-attachment.entity';
 import { CopyeditAssignment } from '../entities/copyedit-assignment.entity';
 import { CopyeditNote } from '../entities/copyedit-note.entity';
 import { User } from '../entities/user.entity';
@@ -29,6 +31,10 @@ import { ManuscriptAnalysisService } from './manuscript-analysis.service';
 import { PreSubmitAnalysisService } from './pre-submit-analysis.service';
 import { SubmissionsController } from './submissions.controller';
 import { AssignmentsController } from './assignments.controller';
+import {
+  DiscussionsController,
+  DiscussionProductionController,
+} from './discussions.controller';
 import { CopyeditAssignmentsController } from './copyedit-assignments.controller';
 import {
   AssignmentRemindersController,
@@ -72,6 +78,8 @@ import { AuthModule } from '../auth/auth.module';
       Review,
       ReviewDiscussion,
       ReviewDiscussionMessage,
+      DiscussionParticipant,
+      DiscussionAttachment,
       CopyeditAssignment,
       CopyeditNote,
       User,
@@ -86,6 +94,8 @@ import { AuthModule } from '../auth/auth.module';
   controllers: [
     SubmissionsController,
     AssignmentsController,
+    DiscussionsController,
+    DiscussionProductionController,
     CopyeditAssignmentsController,
     AssignmentRemindersController,
     SubmissionRemindersController,

@@ -63,6 +63,7 @@ export class RabbitMqQueueMetricsService {
       this.topology.copyeditAssignedQueue,
       this.topology.copyeditQueriesSentQueue,
       this.topology.copyeditAuthorReadyQueue,
+      this.topology.discussionMessageQueue,
       this.topology.submissionSubmittedQueue,
       this.topology.submissionDecisionQueue,
       this.topology.submissionUnderReviewQueue,

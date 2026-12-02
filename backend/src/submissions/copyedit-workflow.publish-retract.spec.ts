@@ -76,6 +76,7 @@ describe('CopyeditWorkflowService publish override and retract', () => {
     journalId: string;
     issueId?: string | null;
     publishedAt?: Date;
+    productionStartedAt: Date | null;
   };
 
   beforeEach(() => {
@@ -91,6 +92,7 @@ describe('CopyeditWorkflowService publish override and retract', () => {
       slug: 'paper-one',
       title: 'Paper',
       status: SubmissionStatus.COPYEDITING,
+      productionStartedAt: new Date('2026-01-01T00:00:00Z'),
       authorId: 'auth-1',
       journalId: 'journal-medj',
     };
@@ -174,6 +176,20 @@ describe('CopyeditWorkflowService publish override and retract', () => {
     );
 
     expect(saved.issueId).toBe(ISSUE_ID);
+  });
+
+  it('requires production to start before publication', async () => {
+    submission.productionStartedAt = null;
+    copyeditAssignmentsRepo.find.mockResolvedValue([
+      {
+        copyeditorId: copyeditor.sub,
+        status: CopyeditAssignmentStatus.READY_FOR_REVIEW,
+      },
+    ]);
+    await expect(
+      service.publishSubmission('paper-one', editor, ISSUE_ID, 'file-1'),
+    ).rejects.toThrow('Start production before publishing');
+    expect(setPublishedManuscriptFile).not.toHaveBeenCalled();
   });
 
   it('requires an editorial appointment even for the assigned copyeditor', async () => {

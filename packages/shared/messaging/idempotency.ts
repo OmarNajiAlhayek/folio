@@ -75,6 +75,13 @@ export function copyeditAuthorReadyKey(
   return `copyedit_author_ready:${assignmentSlug}:${round}`;
 }
 
+export function discussionMessageKey(
+  messageId: string,
+  recipientId: string,
+): string {
+  return `discussion_message:${messageId}:${recipientId}`;
+}
+
 /**
  * `revisionRound` is required to distinguish a resubmission from the original
  * submission: without it every resubmission collides with round 0 and editors are
