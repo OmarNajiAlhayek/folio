@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiJson, apiUpload } from '@/lib/api';
+import { useInvalidateSubmissionsList } from '@/lib/queries/submissions';
 import { toast } from '@/lib/toast';
 import { useToastApiError } from '@/lib/use-toast-api-error';
 import { PERMISSION_SLUGS } from '@/lib/permissions';
@@ -68,6 +69,7 @@ export function CopyeditSection({
   const t = useTranslations('Copyedit');
   const tDiscussion = useTranslations('Discussions');
   const queryClient = useQueryClient();
+  const invalidateSubmissionsList = useInvalidateSubmissionsList();
   const canAssign = permissions.includes(
     PERMISSION_SLUGS.SUBMISSION_ASSIGN_COPYEDITOR,
   );
@@ -160,6 +162,7 @@ export function CopyeditSection({
         method: 'POST',
       });
       toast.success(t('markedReady'));
+      void invalidateSubmissionsList();
       onReload();
       await load();
     } catch (err) {

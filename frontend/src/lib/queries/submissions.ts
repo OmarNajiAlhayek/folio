@@ -1,5 +1,6 @@
 'use client';
 
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiJson } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
@@ -342,6 +343,14 @@ export function useSubmissionsList() {
       apiJson<SubmissionListItem[]>('/submissions/author/manuscripts'),
     retry: false,
   });
+}
+
+export function useInvalidateSubmissionsList() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    () => queryClient.invalidateQueries({ queryKey: queryKeys.submissions() }),
+    [queryClient],
+  );
 }
 
 export function useSubmission(slug: string, enabled = true) {

@@ -17,6 +17,7 @@ import {
   type Resolver,
 } from 'react-hook-form';
 import { apiJson, apiUpload } from '@/lib/api';
+import { useInvalidateSubmissionsList } from '@/lib/queries/submissions';
 import { toast } from '@/lib/toast';
 import { useApiErrorMessages } from '@/lib/use-api-error-messages';
 import { SimpleSelect } from '@/components/ui/select';
@@ -338,6 +339,7 @@ export const SubmissionMetadataForm = forwardRef<
   const tNew = useTranslations('SubmissionsNew');
   const tDetail = useTranslations('SubmissionDetail');
   const { resolve: resolveApiError } = useApiErrorMessages();
+  const invalidateSubmissionsList = useInvalidateSubmissionsList();
 
   const [keywordTags, setKeywordTags] = useState<string[]>(() =>
     parseKeywordsFromStorage(initial.keywords),
@@ -500,6 +502,7 @@ export const SubmissionMetadataForm = forwardRef<
               body: JSON.stringify(data),
             },
           );
+          void invalidateSubmissionsList();
           const createdSlug = created.slug;
           const staged = getStagedFiles?.() ?? {};
           let uploadErr: string | null = null;
@@ -551,6 +554,7 @@ export const SubmissionMetadataForm = forwardRef<
       onError,
       onSavedNext,
       onCreatedNext,
+      invalidateSubmissionsList,
       getStagedFiles,
       clearStagedFiles,
       t,
