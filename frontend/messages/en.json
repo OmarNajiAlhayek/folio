@@ -1,4 +1,280 @@
 {
+  "UserGuide": {
+    "title": "User Guide",
+    "intro": "Find step-by-step help for submitting, reviewing, and publishing with Folio.",
+    "search": "Search the guide",
+    "noResults": "No articles match. Try a role, status, or task such as “upload manuscript”.",
+    "resultCount": "{count, plural, one {# article found} other {# articles found}}",
+    "back": "Back to the User Guide",
+    "before": "Before you begin",
+    "steps": "Steps",
+    "reference": "What to know",
+    "result": "What happens next",
+    "screenshots": "What you’ll see",
+    "enlarge": "Select the image to enlarge it.",
+    "opensInNewTab": " (opens in a new tab)",
+    "feedbackQuestion": "Was this article helpful?",
+    "feedbackYes": "Yes",
+    "feedbackNo": "No",
+    "feedbackThanks": "Thanks for your feedback.",
+    "feedbackError": "Your feedback could not be saved. Try again.",
+    "reopen": "Open the author welcome on your Dashboard",
+    "images": {
+      "registration": "Registration form with the ORCID iD field highlighted.",
+      "complete-profile": "Profile completion form with the field for adding a missing ORCID iD highlighted.",
+      "journal-section": "Journal and section selectors highlighted on the submission form.",
+      "manuscript-upload": "Required manuscript package fields highlighted for the cover letter, title page, and main manuscript.",
+      "dashboard": "Author Dashboard showing a revision that needs the author’s attention and a manuscript waiting for the journal.",
+      "revision": "Review rounds with the journal’s revision decision highlighted.",
+      "revision-mobile": "Review rounds on mobile with the round selector highlighted."
+    },
+    "sections": {
+      "authors": "Getting started as an author",
+      "roles": "Workflows by role",
+      "reference": "Reference and troubleshooting"
+    },
+    "articles": {
+      "account": {
+        "title": "Set up your account",
+        "summary": "Register, verify your email, and complete your profile.",
+        "keywords": "login password recovery verification ORCID profile affiliation",
+        "before": "Have access to your email and your ORCID iD. An ORCID sign-in option may also be available on your deployment.",
+        "steps": [
+          "Open Register and enter your name, email, password, and the profile details requested by the form.",
+          "If you registered with email and password, follow the verification instructions sent to your inbox. Check spam or use the resend option if needed.",
+          "If Folio opens Complete your profile, enter your display name and ORCID iD, then save. If you have connected ORCID sign-in, Folio uses that verified iD.",
+          "If you forgot your password, open Log in and use Forgot password? Follow the email instructions to reset it."
+        ],
+        "result": "You can reach the Dashboard and use the roles assigned to your account."
+      },
+      "start-submission": {
+        "title": "Start a submission",
+        "summary": "Choose a journal and section, then start a manuscript draft.",
+        "keywords": "new submission journal section wizard researcher draft",
+        "before": "Sign in and complete your profile. Check the journal’s aims and scope before choosing it.",
+        "steps": [
+          "Open Submissions and choose New draft. You can also use Submit a manuscript from a journal page to preselect that journal.",
+          "Choose the journal, then choose an active section that fits your manuscript. Section choices depend on the journal.",
+          "Continue through the form. After you save a draft, reopen it from Submissions or use Continue your draft on the Dashboard."
+        ],
+        "result": "The new manuscript form shows your journal and section. Use its save action when you are ready to keep a draft."
+      },
+      "submit-manuscript": {
+        "title": "Prepare and submit a manuscript",
+        "summary": "Enter the details, add the main manuscript, and check the submission before sending it.",
+        "keywords": "file upload DOCX metadata abstract authors keywords declarations manuscript requirements",
+        "before": "Have a draft for the correct journal and an active section. Prepare the manuscript file and details requested by that journal.",
+        "steps": [
+          "Work through the form in order. Complete the required titles, abstracts, article type, contributor details, and declarations shown for your manuscript.",
+          "Upload the cover letter, title page, and main manuscript in their respective fields. Use the separate upload areas for figures and supplementary materials when applicable.",
+          "Read any formatting or validation message. Correct blocking errors and address any required confirmation before submitting.",
+          "At the end of the new submission form, choose Create Submission Draft. On the draft page, select Submit for review to send it to the journal. You can reopen a saved draft from Submissions."
+        ],
+        "result": "The manuscript appears as Submitted. The Dashboard indicates that the editorial team acts next."
+      },
+      "track-manuscript": {
+        "title": "Track your manuscript",
+        "summary": "Check the current status and find out who acts next.",
+        "keywords": "dashboard progress pending responsibility notification under review who acts next",
+        "before": "Sign in with the account that submitted the manuscript.",
+        "steps": [
+          "Open Dashboard and find Your next steps as an author. Each pending item shows the manuscript title, journal, and expected next action.",
+          "Open Submissions to see all your manuscripts, including completed ones. Select a manuscript to see its current status, decision messages, and available review progress.",
+          "If the Dashboard says the editorial team or reviewers act next, wait for an update. If it asks you to respond, open the linked manuscript and follow the request."
+        ],
+        "result": "When Folio requests an author response, the Dashboard links to the manuscript; the status reference explains the full lifecycle."
+      },
+      "revise-manuscript": {
+        "title": "Respond to a revision request",
+        "summary": "Read the decision, update your paper, and resubmit it.",
+        "keywords": "revisions requested major minor reviewer comments resubmit revision response",
+        "before": "Use a manuscript marked Revisions requested. Have your revised manuscript ready before you resubmit.",
+        "steps": [
+          "Open the revision request from the Dashboard or Submissions. In Review rounds, select the round with the revision decision to read it and open any materials the editor shared.",
+          "Update your manuscript and upload the new main file. Check which file is selected for review and enter a response to reviewers if the form provides one.",
+          "Review the required fields and use the resubmit action on the manuscript page."
+        ],
+        "result": "The paper returns to Submitted and the editorial team receives the resubmission."
+      },
+      "author-copyediting": {
+        "title": "Respond to copyediting",
+        "summary": "Return an updated manuscript when the copyeditor requests changes.",
+        "keywords": "copyedit awaiting author ready revised upload",
+        "before": "Open a manuscript marked Copyediting with a pending author request.",
+        "steps": [
+          "Open the copyediting request from the Dashboard and read the requested changes in the Copyediting section.",
+          "Update the manuscript, then upload the revised file after the request so Folio can recognize it.",
+          "Mark the revised manuscript ready in the Copyediting section."
+        ],
+        "result": "The assignment becomes ready for editorial review. The journal prepares the paper for production."
+      },
+      "reviewers": {
+        "title": "Review a manuscript",
+        "summary": "Respond to an invitation, examine the review files, and send a recommendation.",
+        "keywords": "my reviews accept decline availability reviewer deadline anonymity workload",
+        "before": "Hold a reviewer role and have an invitation for the manuscript. The invitation shows the available details and relevant dates.",
+        "steps": [
+          "Open My reviews and select the invitation. Check the expected dates and editor instructions, then accept or decline.",
+          "After accepting, open the review files. Follow the journal’s instructions and observe the review method shown on the assignment.",
+          "Enter comments for the author and confidential comments for the editor in their respective fields. Choose a recommendation and submit the review.",
+          "If your profile is opted in to review, use the availability card in My reviews to update your workload limit or pause availability."
+        ],
+        "result": "The assignment appears as completed after you submit your review. Editorial staff record the manuscript decision."
+      },
+      "editors": {
+        "title": "Handle a manuscript as an editor",
+        "summary": "Prepare peer review, record a decision, and hand accepted work to copyediting.",
+        "keywords": "editor section editor assign reviewer decision recommend desk reject production retract",
+        "before": "Open Editor for your journal or Section Editor for a paper assigned to you. Confirm your decision authority on the manuscript.",
+        "steps": [
+          "Open the manuscript from your queue and check the journal, section, and review package. Select the appropriate review method before inviting reviewers.",
+          "Invite eligible reviewers from the journal, provide any instructions and deadlines, and follow responses and submitted reviews. Use Review discussions and assignment reminders where available.",
+          "Use the decision action to accept, reject, or request minor or major revisions, and choose the review material to release. If your section assignment gives you recommendation access, send a recommendation for an authorized editor to act on.",
+          "Assign copyediting on acceptance. Once all assignments are ready, the editor-in-chief or journal manager can send the paper to production and publish it."
+        ],
+        "result": "The author sees the recorded decision and any released material. Accepted manuscripts can move to copyediting."
+      },
+      "copyeditors": {
+        "title": "Copyedit an accepted manuscript",
+        "summary": "Request corrections or mark an assignment ready for editorial review.",
+        "keywords": "copyediting assignments file correction approve for publication",
+        "before": "Open Copyediting and choose a manuscript assigned to you.",
+        "steps": [
+          "Review the manuscript and any instructions or discussions available for your assignment.",
+          "Send a copyedit query if the author needs to make changes. Use the confidential editor field for notes intended for the editor.",
+          "If the active assignment needs no author changes, use Approve for publication (no author changes). If you requested changes, the author must upload a revised manuscript and mark it ready."
+        ],
+        "result": "The editor-in-chief or journal manager can start production after every copyediting assignment is ready."
+      },
+      "journal-managers": {
+        "title": "Manage a journal and publish an article",
+        "summary": "Manage sections and staff, then send a copyedited article to production and publish it.",
+        "keywords": "journal details staff sections permissions editorial board issue production publish retraction",
+        "before": "Hold the journal manager seat on the journal you want to manage. For publication, confirm the manuscript’s copyediting assignments are ready.",
+        "steps": [
+          "Open Journal details to edit your journal’s titles, ISSNs, aims and scope, and editorial board. Manage its sections and link section editors with the appropriate decision authority.",
+          "Open Users to manage memberships available to you for your journal. A system manager can send journal appointment invitations or handle a journal manager handover.",
+          "Open the manuscript through Editor. After every copyediting assignment is ready, select Send to production, including any needed production participants.",
+          "Select an issue that is open to new articles in the same journal, choose the final public manuscript file, and select Publish to catalog. Check the public article and file."
+        ],
+        "result": "A published article appears in the selected issue and in Publications. An authorized retraction removes it from the public catalog."
+      },
+      "system-managers": {
+        "title": "Manage Folio as a system manager",
+        "summary": "Handle role invitations, journal manager handovers, email settings, and the audit log.",
+        "keywords": "users permissions system manager admin role mail reminders log",
+        "before": "Use an account with the System manager role. Know which journal and role the account needs.",
+        "steps": [
+          "In Users, open the existing account and choose the role and journal for the appointment invitation. Ask the recipient to review the invitation from their Dashboard.",
+          "If a journal manager seat is already occupied, use the journal manager assignment controls to complete the handover after the invitee accepts.",
+          "Use Email settings to manage site-wide email templates and reminder policy. Use Audit log to check recorded administrative changes."
+        ],
+        "result": "The invitation appears on the recipient’s Dashboard. Membership depends on acceptance and, for an occupied manager seat, the handover."
+      },
+      "readers": {
+        "title": "Find a published article",
+        "summary": "Browse journals and issues or search the public catalog.",
+        "keywords": "reader search download publication issue PDF journals",
+        "before": "Open Journals or Publications. Public articles are available without signing in.",
+        "steps": [
+          "Open Journals and choose a journal and issue, or search and filter the Publications catalog.",
+          "Open the article title to read its metadata and abstract.",
+          "Use the download action to open or save the public manuscript file."
+        ],
+        "result": "The article page shows the publication details and the available public manuscript file."
+      },
+      "statuses": {
+        "title": "Manuscript statuses",
+        "summary": "Find out what each status means and who can act next.",
+        "keywords": "submitted draft under review revisions requested accepted rejected copyediting published retracted production",
+        "before": "Check the status and any pending action on the Dashboard or manuscript page.",
+        "steps": [
+          "Draft. The author can continue editing and submit.",
+          "Submitted. The editorial team can prepare review or make a decision.",
+          "Under review. Reviewers work on their assignments and editorial staff manage the round and decision.",
+          "Revisions requested. The author revises and resubmits.",
+          "Accepted. Editorial staff arrange copyediting.",
+          "Rejected. The submission workflow ends.",
+          "Copyediting. The copyeditor or author acts according to the assignment. When copyediting is ready, the editor-in-chief or journal manager can start production. Production stays under this status until publication.",
+          "Published. Readers can find the article in the public catalog. Authorized editorial staff can retract it.",
+          "Retracted. The article has been removed from the public catalog and the workflow is closed."
+        ],
+        "result": "If access or next actions seem wrong, check the permissions and troubleshooting articles."
+      },
+      "permissions": {
+        "title": "Roles and permissions",
+        "summary": "Find who can see and act on a manuscript or journal.",
+        "keywords": "role grant access forbidden scope membership assign visibility",
+        "before": "Check your role, the journal you belong to, and the assignment on the particular manuscript.",
+        "steps": [
+          "Authors manage their own submissions. Reviewers access papers through invitations and copyeditors access their assignments.",
+          "Section editors work on assigned papers while they hold the journal role. Their assignment determines whether they can record a decision or send a recommendation.",
+          "Editors-in-chief and journal managers oversee their assigned journals. Publishing and retraction require editorial authority in that journal.",
+          "System managers administer account roles, journal appointment invitations, site-wide email settings, and the audit log. Editorial work requires a separate editorial role and journal scope.",
+          "An author or listed contributor cannot act as editorial staff, reviewer, or copyeditor on their own paper."
+        ],
+        "result": "If you still cannot find an action, share the manuscript reference and your role with the journal office."
+      },
+      "anonymity": {
+        "title": "Review methods and anonymity",
+        "summary": "Understand which identities and materials are visible during peer review.",
+        "keywords": "blind anonymous double anonymous confidentiality attachments discussion",
+        "before": "Check the review method on the assignment and follow the journal’s file-preparation instructions.",
+        "steps": [
+          "Open review shows participant identities to the parties allowed in the review workflow.",
+          "Anonymous review hides the reviewer’s identity from the author. Double-anonymous review also hides the author’s identity from the reviewer.",
+          "Keep confidential remarks in the editor-only field. Follow the journal’s instructions for preparing anonymized manuscript and review files.",
+          "Anonymous review discussions cannot include both an author and a reviewer or more than one reviewer in the same thread."
+        ],
+        "result": "The editorial team controls which review materials are released with a decision."
+      },
+      "troubleshooting": {
+        "title": "Troubleshoot common problems",
+        "summary": "Recover from missing sections, uploads, invitations, and actions.",
+        "keywords": "help missing ORCID blocked file invalid denied button section email",
+        "before": "Check that you are signed in with the intended account and have the manuscript reference if applicable.",
+        "steps": [
+          "No section appears. Check the chosen journal and ask its office whether it has an active section for submissions.",
+          "A manuscript upload fails. Use the main manuscript field, check the file type and size shown on the form, and resolve any blocking validation messages.",
+          "You cannot edit a submitted paper. Look for an active revision or copyediting request that allows the relevant changes.",
+          "A review invitation or manuscript is missing. Check Dashboard, Notifications, and My reviews as applicable. Ask the journal to confirm the invitation or assignment and your membership.",
+          "You can recommend a decision but cannot record it. Check whether your section assignment includes decision authority.",
+          "The email did not arrive. Check spam and the address on your account. Use the resend option if one is shown."
+        ],
+        "result": "If the problem persists, tell the journal office what you were trying to do and share the error text. Remove any private manuscript content from screenshots you send."
+      }
+    }
+  },
+  "AuthorOnboarding": {
+    "title": "Your next steps as an author",
+    "welcome": "Get started with Folio",
+    "welcomeBody": "Have your manuscript ready. You’ll choose a journal and an active section when you start.",
+    "dismiss": "Dismiss welcome",
+    "start": "Start your first submission",
+    "none": "No manuscripts need your attention.",
+    "viewAll": "View submissions",
+    "view": "View manuscript",
+    "untitled": "Untitled draft",
+    "loading": "Loading your manuscripts…",
+    "loadError": "Your manuscripts could not be loaded.",
+    "retry": "Try again",
+    "links": {
+      "draft": "Continue your draft",
+      "revision": "Respond to the revision request",
+      "copyeditResponse": "Respond to copyediting"
+    },
+    "actions": {
+      "draft": "You can complete and submit this draft.",
+      "revision": "Read the journal’s decision and resubmit your updated manuscript.",
+      "copyeditResponse": "The copyeditor is waiting for your revised manuscript.",
+      "copyediting": "The copyeditor is working on your manuscript. No action is needed from you.",
+      "productionReady": "The editorial team can send the manuscript to production. No action is needed from you.",
+      "production": "The editorial team is preparing the article for publication. No action is needed from you.",
+      "submitted": "The editorial team acts next. No action is needed from you.",
+      "review": "The reviewers or editorial team act next. No action is needed from you.",
+      "accepted": "The editorial team arranges copyediting. No action is needed from you."
+    }
+  },
   "Metadata": {
     "title": "Damascus University Journal — Peer review workspace",
     "description": "Scholarly manuscript submission, peer review, and publishing workflow"
@@ -48,6 +324,7 @@
     "browsePublications": "Browse publications"
   },
   "Nav": {
+    "userGuide": "User Guide",
     "brand": "Damascus University Journal",
     "brandShort": "DU Journal",
     "publications": "Publications",
@@ -473,6 +750,9 @@
     "sectionAcademicProfile": "Academic Profile & Preferences"
   },
   "Dashboard": {
+    "activeReviews": "Reviews in progress",
+    "continueReview": "Continue your review",
+    "reviewDeadline": "Review due {date}",
     "title": "Dashboard",
     "loadFailed": "Failed to load profile",
     "retryLoad": "Try again",

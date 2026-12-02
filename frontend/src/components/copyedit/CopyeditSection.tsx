@@ -250,7 +250,10 @@ export function CopyeditSection({
   }
 
   return (
-    <section className="mt-8 rounded-xl border border-ink/10 bg-paper/50 p-6 shadow-sm">
+    <section
+      id="copyediting"
+      className="mt-8 scroll-mt-24 rounded-xl border border-ink/10 bg-paper/50 p-6 shadow-sm"
+    >
       <h2 className="font-sans text-lg font-semibold text-ink">{t('title')}</h2>
 
       {isEditor && submissionStatus === 'accepted' && canAssign && (

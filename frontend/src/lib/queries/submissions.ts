@@ -338,7 +338,8 @@ export async function fetchSubmissionDetail(
 export function useSubmissionsList() {
   return useQuery({
     queryKey: queryKeys.submissions(),
-    queryFn: () => apiJson<SubmissionListItem[]>('/submissions'),
+    queryFn: () =>
+      apiJson<SubmissionListItem[]>('/submissions/author/manuscripts'),
     retry: false,
   });
 }

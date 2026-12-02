@@ -79,7 +79,7 @@ describe('isPublicPathname', () => {
     expect(isPublicPathname(path)).toBe(true);
   });
 
-  it.each(['/publications', '/publications/some-article', '/', '/login'])(
+  it.each(['/publications', '/publications/some-article', '/', '/login', '/guide', '/ar/guide/statuses'])(
     'keeps %s public',
     (path) => {
       expect(isPublicPathname(path)).toBe(true);
@@ -95,5 +95,6 @@ describe('isPublicPathname', () => {
 
   it('does not treat a lookalike prefix as public', () => {
     expect(isPublicPathname('/journals-admin')).toBe(false);
+    expect(isPublicPathname('/guide-admin')).toBe(false);
   });
 });

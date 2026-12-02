@@ -23,6 +23,7 @@ import {
 export type NavHref =
   | '/publications'
   | '/journals'
+  | '/guide'
   | '/dashboard'
   | '/submissions'
   | '/editor'
@@ -39,6 +40,7 @@ export type NavHref =
 export type NavLabelKey =
   | 'publications'
   | 'journals'
+  | 'userGuide'
   | 'dashboard'
   | 'submissions'
   | 'editor'
@@ -84,6 +86,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     labelKey: 'journals',
     match: 'prefix',
     icon: Library,
+    isVisible: () => true,
+  },
+  {
+    href: '/guide',
+    labelKey: 'userGuide',
+    match: 'prefix',
+    icon: BookOpen,
     isVisible: () => true,
   },
   {

@@ -94,4 +94,19 @@ describe('SubmissionsController permissions guard', () => {
       ),
     ).toThrow(ForbiddenException);
   });
+
+  it.each([
+    SubmissionsController.prototype.listAuthorNextActions,
+    SubmissionsController.prototype.listAuthorManuscripts,
+  ])('requires author permission for %p even when the user has an editorial queue', (handler) => {
+    const editor = {
+      ...stranger,
+      permissionSlugs: [PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE],
+    };
+    expect(() => guard.canActivate(mockContext(editor, handler))).toThrow(ForbiddenException);
+    expect(guard.canActivate(mockContext({
+      ...editor,
+      permissionSlugs: [...editor.permissionSlugs, PERMISSION_SLUGS.SUBMISSION_MANAGE_OWN],
+    }, handler))).toBe(true);
+  });
 });

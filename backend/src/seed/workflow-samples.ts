@@ -406,7 +406,32 @@ export async function seedWorkflowSamples(options: {
     }
   }
 
-  // 5b) Reviewer invite pending — only sample that sends reviewer-invited email during seed
+  // An author still needs to act on this decision in the guide demo.
+  const pendingRevisionTitle = '[Demo] Study design for formative feedback in large classes';
+  if (!(await findSampleSubmission(dataSource, author.id, pendingRevisionTitle))) {
+    const submission = await createSampleSubmission(dataSource, submissionsService, author.id, {
+      ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_EDUCATION)),
+      ...SAMPLE_REVISIONS_META,
+      title: pendingRevisionTitle,
+      titleAr: 'تصميم دراسة عن التغذية الراجعة التكوينية في الصفوف الكبيرة',
+      abstract: 'This study compares two approaches to formative feedback in a university statistics course. It documents the study design, the duration of the intervention, and the outcomes measured at the end of the course.',
+    });
+    await attachStandardFilePackage(
+      submissionsService, submission.slug!, authorReq, minimalPdf(pendingRevisionTitle), 'study-design.pdf',
+    );
+    await submissionsService.submit(submission.slug!, authorReq);
+    await submissionsService.updateStatus(
+      submission.slug!,
+      edujEditorReq,
+      SubmissionStatus.REVISIONS_REQUESTED,
+      undefined,
+      'Please describe the participant selection criteria and clarify how students were assigned to each group.',
+      { revisionSeverity: 'major' },
+    );
+    console.log(`Seeded: ${pendingRevisionTitle} (awaiting author revisions)`);
+  }
+
+  // Reviewer invite pending — only sample that sends reviewer-invited email during seed
   const legacyInvite = await findSampleSubmission(
     dataSource,
     author.id,

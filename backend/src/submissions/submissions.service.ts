@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { SubmissionFile } from '../entities/submission-file.entity';
@@ -188,6 +188,14 @@ export class SubmissionsService implements OnModuleInit {
       }
       return qb.getMany();
     }
+    return this.findOwnSubmissions(user.sub, status);
+  }
+
+  findOwnSubmissions(authorId: string, status?: SubmissionStatus) {
+    return this.ownSubmissionsQuery(authorId, status).getMany();
+  }
+
+  private ownSubmissionsQuery(authorId: string, status?: SubmissionStatus) {
     const qb = this.submissionsRepo
       .createQueryBuilder('s')
       .leftJoin('s.section', 'section')
@@ -201,12 +209,73 @@ export class SubmissionsService implements OnModuleInit {
         'journal.titleAr',
         'journal.titleEn',
       ])
-      .where('s.author_id = :authorId', { authorId: user.sub })
+      .where('s.author_id = :authorId', { authorId })
       .orderBy('s.updatedAt', 'DESC');
     if (status) {
       qb.andWhere('s.status = :status', { status });
     }
-    return qb.getMany();
+    return qb;
+  }
+
+  async listAuthorNextActions(authorId: string) {
+    const submissions = await this.ownSubmissionsQuery(authorId)
+      .select([
+        's.id',
+        's.slug',
+        's.title',
+        's.titleAr',
+        's.status',
+        's.revisionRound',
+        's.productionStartedAt',
+        'journal.id',
+        'journal.titleAr',
+        'journal.titleEn',
+      ])
+      .getMany();
+    const copyeditingIds = submissions
+      .filter(({ status }) => status === SubmissionStatus.COPYEDITING)
+      .map(({ id }) => id);
+    const assignments = copyeditingIds.length
+      ? await this.copyeditAssignmentsRepo.find({
+          where: { submissionId: In(copyeditingIds) },
+          select: { submissionId: true, status: true },
+        })
+      : [];
+    const awaitingAuthor = new Set<string>();
+    const ready = new Set<string>();
+    const unfinished = new Set<string>();
+    for (const { submissionId, status } of assignments) {
+      if (status === CopyeditAssignmentStatus.AWAITING_AUTHOR)
+        awaitingAuthor.add(submissionId);
+      if (status === CopyeditAssignmentStatus.READY_FOR_REVIEW)
+        ready.add(submissionId);
+      else unfinished.add(submissionId);
+    }
+    return submissions.map(
+      ({
+        id,
+        slug,
+        title,
+        titleAr,
+        status,
+        journal,
+        revisionRound,
+        productionStartedAt,
+      }) => ({
+        id,
+        slug,
+        title,
+        titleAr,
+        status,
+        revisionRound,
+        journal: journal
+          ? { titleAr: journal.titleAr, titleEn: journal.titleEn }
+          : null,
+        awaitingCopyeditResponse: awaitingAuthor.has(id),
+        readyForProduction: ready.has(id) && !unfinished.has(id),
+        productionStarted: Boolean(productionStartedAt),
+      }),
+    );
   }
 
   async findPublishedList(

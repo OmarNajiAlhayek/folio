@@ -1,5 +1,6 @@
 'use client';
 
+import { GuideLink } from '@/components/guide-link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -670,6 +671,7 @@ export default function EmailSettingsPage() {
           <h1 className="font-serif text-3xl md:text-4xl font-semibold tracking-tight text-ink">
             {t('title')}
           </h1>
+          <GuideLink article="system-managers" />
           <p className="max-w-4xl text-sm leading-relaxed text-ink/70">
             {t('hint')}
           </p>

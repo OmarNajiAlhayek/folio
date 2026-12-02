@@ -6,6 +6,7 @@ import { Check, CircleCheck, Upload } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useSearchParams } from 'next/navigation';
 import { Link, useRouter } from '@/i18n/navigation';
+import { GuideLink } from '@/components/guide-link';
 import { apiJson, apiUpload } from '@/lib/api';
 import {
   ACCEPT_FIGURE,
@@ -579,6 +580,9 @@ export default function NewSubmissionPage() {
       <p className="mt-1 text-sm text-ink/65 mb-8">
         {t('draftStatusBeforeSave')}
       </p>
+      <div className="mb-4">
+        <GuideLink article={step === 1 ? 'start-submission' : 'submit-manuscript'} openInNewTab />
+      </div>
 
       {/* 1. Glassmorphic Wizard Step Header */}
       <div className="relative overflow-hidden rounded-2xl border border-ink/10 dark:border-white/10 bg-surface/60 dark:bg-white/5 backdrop-blur-md p-4 sm:p-6 mb-8 shadow-xs">

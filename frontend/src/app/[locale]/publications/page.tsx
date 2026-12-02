@@ -1,3 +1,4 @@
+import { GuideLink } from '@/components/guide-link';
 import { Suspense } from "react";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { PublicationsCatalogBody } from "@/components/publications-catalog-body";
@@ -22,6 +23,7 @@ export default async function PublicationsPage({ params }: Props) {
         <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
           {t("title")}
         </h1>
+        <GuideLink article="readers" />
         <p className="mt-2 max-w-2xl text-pretty text-sm leading-relaxed text-ink/65">
           {t("hint")}
         </p>

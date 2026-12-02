@@ -17,13 +17,14 @@ const ALL_PERMISSIONS = Object.values(PERMISSION_SLUGS);
 
 describe('visibleNavItems', () => {
   it('shows only public links when signed out', () => {
-    expect(labels([], false)).toEqual(['publications', 'journals']);
+    expect(labels([], false)).toEqual(['publications', 'journals', 'userGuide']);
   });
 
   it('ignores permissions when signed out', () => {
     expect(labels(ALL_PERMISSIONS, false)).toEqual([
       'publications',
       'journals',
+      'userGuide',
     ]);
   });
 
@@ -31,6 +32,7 @@ describe('visibleNavItems', () => {
     expect(labels([PERMISSION_SLUGS.SUBMISSION_MANAGE_OWN])).toEqual([
       'publications',
       'journals',
+      'userGuide',
       'dashboard',
       'submissions',
     ]);
@@ -40,6 +42,7 @@ describe('visibleNavItems', () => {
     expect(labels([PERMISSION_SLUGS.ASSIGNMENT_VIEW_OWN])).toEqual([
       'publications',
       'journals',
+      'userGuide',
       'dashboard',
       'myReviews',
     ]);
@@ -53,6 +56,7 @@ describe('visibleNavItems', () => {
     expect(labels([PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE])).toEqual([
       'publications',
       'journals',
+      'userGuide',
       'dashboard',
       'editor',
       'searchCuration',
@@ -68,6 +72,7 @@ describe('visibleNavItems', () => {
     ).toEqual([
       'publications',
       'journals',
+      'userGuide',
       'dashboard',
       'editor',
       'journalSettings',

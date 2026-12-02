@@ -1,5 +1,6 @@
 'use client';
 
+import { GuideLink } from '@/components/guide-link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from '@/i18n/navigation';
@@ -117,6 +118,7 @@ export default function SectionEditorPage() {
           <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
             {t('title')}
           </h1>
+          <GuideLink article="editors" />
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/70">
             {t('hint')}
           </p>
