@@ -375,9 +375,29 @@ export class SubmissionAccessService {
       });
     }
     await this.assertCanRead(s, user);
-    const role = this.viewerRole(s, user);
-    const json = submissionToViewerJson(s, role);
+    let role = this.viewerRole(s, user);
+    if (
+      (role === 'editor' || role === 'section_editor') &&
+      !(await this.hasEditorialAccess(s, user))
+    ) {
+      role =
+        s.copyeditAssignments?.some(
+          (assignment) => assignment.copyeditorId === user.sub,
+        ) && this.hasPerm(user, PERMISSION_SLUGS.COPYEDIT_SUBMIT_NOTE)
+          ? 'copyeditor'
+          : 'reviewer';
+    }
+    const latestAssignment = (s.reviewAssignments ?? [])
+      .filter(
+        (assignment) =>
+          assignment.reviewerId === user.sub &&
+          (assignment.status === AssignmentStatus.ACCEPTED ||
+            assignment.status === AssignmentStatus.COMPLETED),
+      )
+      .sort((a, b) => (b.round ?? 0) - (a.round ?? 0))[0];
+    const json = submissionToViewerJson(s, role, latestAssignment);
     json.viewerCanRecordDecision = await this.canRecordDecision(s, user);
+    json.viewerRole = role;
     return json;
   }
 }

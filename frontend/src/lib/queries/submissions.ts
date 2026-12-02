@@ -62,6 +62,21 @@ export type SubmissionFileRow = {
   displayName?: string;
   /** Editors and section editors only — used to group reviewer files by reviewer. */
   reviewAssignmentId?: string | null;
+  round?: number;
+};
+
+export type ReviewRoundDecision = {
+  kind: 'accepted' | 'rejected' | 'revisions_requested';
+  revisionSeverity: RevisionSeverity | null;
+  message: string | null;
+  recordedAt?: string;
+};
+
+export type ReviewRoundHistory = {
+  round: number;
+  submittedAt?: string;
+  authorResponse?: string | null;
+  decision?: ReviewRoundDecision;
 };
 
 /** Align with backend/src/submissions/submission-workflow.constants.ts */
@@ -104,6 +119,12 @@ export type SubmissionRecord = {
   sectionId?: string | null;
   section?: { id: string; nameAr: string; nameEn: string } | null;
   viewerCanRecordDecision?: boolean;
+  viewerRole?:
+    | 'author'
+    | 'editor'
+    | 'section_editor'
+    | 'reviewer'
+    | 'copyeditor';
   sectionEditorAssignments?: Array<{
     id: string;
     sectionEditorId: string;
@@ -137,6 +158,8 @@ export type SubmissionRecord = {
   revisionSeverity?: RevisionSeverity | null;
   /** 0 until the first revisions_requested decision. */
   revisionRound?: number;
+  reviewRoundHistory?: ReviewRoundHistory[];
+  reviewRoundFiles?: SubmissionFileRow[];
   /** Author viewer only. */
   reviewProgress?: AuthorReviewerProgress[];
   reviewProgressSummary?: AuthorReviewProgressSummary;
@@ -174,12 +197,14 @@ export type ReviewForEditor = {
   submittedAt: string;
   releasedToAuthorAt: string | null;
   assignment?: {
+    round?: number;
     reviewer?: { displayName?: string; email?: string };
   };
 };
 
 export type ReviewForAuthor = {
   id: string;
+  round?: number;
   commentsForAuthor: string;
   submittedAt: string;
 };
@@ -198,6 +223,9 @@ export type AssignmentRow = {
   /** Review round the invitation belongs to (0 = first round). */
   round?: number;
   status: string;
+  assignedAt?: string;
+  responseDueAt?: string | null;
+  reviewDueAt?: string | null;
   reviewer?: { displayName?: string; email?: string };
 };
 
@@ -209,6 +237,7 @@ export type SubmissionDetailPayload = {
   editorReviews: ReviewForEditor[];
   authorReviews: ReviewForAuthor[];
   reviewsLoadFailed: boolean;
+  assignmentsLoadFailed: boolean;
   editorAssignmentRows: AssignmentRow[];
   assignmentReminders: Record<string, ReminderRow[]>;
   /** True when GET …/reminders failed for that assignment slug (not "empty list"). */
@@ -229,19 +258,21 @@ export async function fetchSubmissionDetail(
   const isOwner = s.authorId === me.id;
   const isEditorView =
     !isOwner &&
-    (permissions.includes(PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE) ||
-      permissions.includes(PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE));
+    (s.viewerRole
+      ? s.viewerRole === 'editor' || s.viewerRole === 'section_editor'
+      : permissions.includes(PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE) ||
+        permissions.includes(PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE));
   const canListAssignments =
     isEditorView &&
     permissions.includes(PERMISSION_SLUGS.SUBMISSION_LIST_ASSIGNMENTS);
 
   // Round 2: assignments + reviews in parallel (neither depends on the other)
-  const [assignmentRows, reviewsResult] = await Promise.all([
+  const [assignmentResult, reviewsResult] = await Promise.all([
     canListAssignments
-      ? apiJson<AssignmentRow[]>(`/submissions/${enc}/assignments`).catch(
-          () => [] as AssignmentRow[],
-        )
-      : Promise.resolve([] as AssignmentRow[]),
+      ? apiJson<AssignmentRow[]>(`/submissions/${enc}/assignments`)
+          .then((rows) => ({ ok: true as const, rows }))
+          .catch(() => ({ ok: false as const }))
+      : Promise.resolve(null),
     isEditorView || isOwner
       ? apiJson<ReviewForEditor[] | ReviewForAuthor[]>(
           `/submissions/${enc}/reviews`,
@@ -250,6 +281,7 @@ export async function fetchSubmissionDetail(
           .catch(() => ({ ok: false as const }))
       : Promise.resolve(null),
   ]);
+  const assignmentRows = assignmentResult?.ok ? assignmentResult.rows : [];
 
   let editorReviews: ReviewForEditor[] = [];
   let authorReviews: ReviewForAuthor[] = [];
@@ -296,6 +328,7 @@ export async function fetchSubmissionDetail(
     editorReviews,
     authorReviews,
     reviewsLoadFailed,
+    assignmentsLoadFailed: assignmentResult?.ok === false,
     editorAssignmentRows: assignmentRows,
     assignmentReminders: reminderMap,
     reminderLoadFailedByAssignment,

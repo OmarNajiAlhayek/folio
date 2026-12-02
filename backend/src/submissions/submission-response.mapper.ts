@@ -9,6 +9,7 @@ import {
 import { sanitizeConstructorContent } from './sanitize-constructor-html';
 import { reviewAssignmentToEditorJson } from './assignment-response.mapper';
 import type { SubmissionViewerRole } from './submission-viewer-role';
+import { REVIEW_CONFIGURATION_STATUSES } from './submission-workflow.constants';
 import type {
   AuthorReviewerProgressView,
   AuthorReviewProgressSummary,
@@ -28,7 +29,11 @@ function fileToJson(
     releasedToAuthorAt?: Date | null;
     reviewAssignmentId?: string | null;
   },
-  opts?: { displayName?: string; includeAssignmentId?: boolean },
+  opts?: {
+    displayName?: string;
+    includeAssignmentId?: boolean;
+    round?: number;
+  },
 ) {
   return {
     id: f.id,
@@ -42,6 +47,7 @@ function fileToJson(
     isPublic: f.isPublic,
     releasedToAuthorAt: f.releasedToAuthorAt ?? null,
     ...(opts?.displayName ? { displayName: opts.displayName } : {}),
+    ...(opts?.round !== undefined ? { round: opts.round } : {}),
     // Editors group reviewer files by reviewer; the author gets the anonymized
     // index through `displayName` instead.
     ...(opts?.includeAssignmentId
@@ -84,14 +90,17 @@ function anonymizedReviewFileName(
 }
 
 function toReviewProgress(s: Submission): AuthorReviewerProgressView[] {
-  return orderedAssignments(s).map((a, i) => ({
-    index: i + 1,
-    status: a.status,
-    invitedAt: a.assignedAt,
-    respondedAt: a.respondedAt ?? null,
-    reviewDueAt: a.reviewDueAt ?? null,
-    reviewSubmittedAt: a.review?.submittedAt ?? null,
-  }));
+  const indexes = reviewerIndexByAssignment(s);
+  return orderedAssignments(s)
+    .filter((a) => (a.round ?? 0) === (s.revisionRound ?? 0))
+    .map((a) => ({
+      index: indexes.get(a.id)!,
+      status: a.status,
+      invitedAt: a.assignedAt,
+      respondedAt: a.respondedAt ?? null,
+      reviewDueAt: a.reviewDueAt ?? null,
+      reviewSubmittedAt: a.review?.submittedAt ?? null,
+    }));
 }
 
 function toReviewProgressSummary(
@@ -120,22 +129,55 @@ function toReviewProgressSummary(
 export function submissionToViewerJson(
   s: Submission,
   viewer: SubmissionViewerRole,
+  reviewerAssignment?: Pick<ReviewAssignment, 'round' | 'status'>,
 ): Record<string, unknown> {
   const files = s.files ?? [];
+  const workingFiles = files.filter((f) => f.reviewPackageRound == null);
+  const snapshots = files.filter((f) => f.reviewPackageRound != null);
   const reviewerIndex = reviewerIndexByAssignment(s);
+  const assignmentsById = new Map(
+    (s.reviewAssignments ?? []).map((a) => [a.id, a]),
+  );
+  const currentRound = s.revisionRound ?? 0;
+  const reviewerRound = reviewerAssignment
+    ? (reviewerAssignment.round ?? 0)
+    : undefined;
+  const reviewMethod =
+    viewer === 'reviewer'
+      ? (s.reviewRoundHistory?.find((row) => row.round === reviewerRound)
+          ?.reviewMethod ??
+        (reviewerRound !== currentRound
+          ? SubmissionReviewMethod.DOUBLE_ANONYMOUS
+          : s.reviewMethod))
+      : s.reviewMethod;
   let visibleFiles: SubmissionFile[];
   if (viewer === 'reviewer') {
-    visibleFiles = files.filter(
-      (f) =>
-        f.fileStage === SubmissionFileStage.REVIEW &&
-        f.kind !== REVIEW_RESPONSE_KIND,
+    const accepted =
+      reviewerAssignment?.status === AssignmentStatus.ACCEPTED ||
+      reviewerAssignment?.status === AssignmentStatus.COMPLETED;
+    const packageFiles = snapshots.filter(
+      (f) => f.reviewPackageRound === reviewerRound,
     );
+    visibleFiles = [];
+    if (accepted && packageFiles.length > 0) {
+      visibleFiles = packageFiles;
+    } else if (
+      accepted &&
+      reviewerRound === currentRound &&
+      REVIEW_CONFIGURATION_STATUSES.includes(s.status)
+    ) {
+      visibleFiles = workingFiles.filter(
+        (f) =>
+          f.fileStage === SubmissionFileStage.REVIEW &&
+          f.kind !== REVIEW_RESPONSE_KIND,
+      );
+    }
   } else if (viewer === 'author') {
-    visibleFiles = files.filter(
+    visibleFiles = workingFiles.filter(
       (f) => f.kind !== REVIEW_RESPONSE_KIND || f.releasedToAuthorAt != null,
     );
   } else {
-    visibleFiles = files;
+    visibleFiles = workingFiles;
   }
 
   const base: Record<string, unknown> = {
@@ -164,7 +206,7 @@ export function submissionToViewerJson(
     updatedAt: s.updatedAt,
     publishedAt: s.publishedAt,
     productionStartedAt: s.productionStartedAt,
-    reviewMethod: s.reviewMethod,
+    reviewMethod,
     files: visibleFiles.map((f) =>
       fileToJson(f, {
         displayName:
@@ -177,12 +219,15 @@ export function submissionToViewerJson(
               )
             : undefined,
         includeAssignmentId: viewer === 'editor' || viewer === 'section_editor',
+        round: f.reviewAssignmentId
+          ? (assignmentsById.get(f.reviewAssignmentId)?.round ?? undefined)
+          : undefined,
       }),
     ),
   };
 
   if (viewer === 'reviewer') {
-    if (s.reviewMethod === SubmissionReviewMethod.DOUBLE_ANONYMOUS) {
+    if (reviewMethod === SubmissionReviewMethod.DOUBLE_ANONYMOUS) {
       base.authorId = undefined;
     } else {
       base.authorId = s.authorId;
@@ -226,6 +271,10 @@ export function submissionToViewerJson(
     base.revisionSeverity = s.revisionSeverity ?? null;
     base.revisionRound = s.revisionRound ?? 0;
     base.authorResponseToReviewers = s.authorResponseToReviewers;
+    base.reviewRoundHistory = s.reviewRoundHistory ?? [];
+    base.reviewRoundFiles = snapshots.map((file) =>
+      fileToJson(file, { round: file.reviewPackageRound ?? undefined }),
+    );
     base.reviewManuscriptPresentation = s.reviewManuscriptPresentation;
   }
 

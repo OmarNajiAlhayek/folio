@@ -245,6 +245,8 @@ export const assignReviewerSchema = z.object({
 export const updateSubmissionStatusSchema = z
   .object({
     status: z.enum(SUBMISSION_STATUSES),
+    expectedRound: z.number().int().nonnegative().optional(),
+    expectedStatus: z.enum(SUBMISSION_STATUSES).optional(),
     messageForAuthor: z.string().max(4000).optional(),
     revisionSeverity: z.enum(REVISION_SEVERITIES).optional(),
     releaseReviewFileIds: z.array(z.string().uuid()).max(20).optional(),

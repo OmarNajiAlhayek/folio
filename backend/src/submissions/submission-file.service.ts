@@ -12,7 +12,10 @@ import { randomUUID } from 'crypto';
 import { open, readFile, rename, unlink, writeFile } from 'fs/promises';
 import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
-import { SubmissionFile } from '../entities/submission-file.entity';
+import {
+  REVIEW_PACKAGE_SNAPSHOT_KIND,
+  SubmissionFile,
+} from '../entities/submission-file.entity';
 import {
   ReviewAssignment,
   AssignmentStatus,
@@ -42,6 +45,7 @@ import mammoth from 'mammoth';
 import { resolveUploadRoot } from '../common/upload-root';
 import { NOTIFICATION_TYPE } from '../notifications/notification-types';
 import { NotificationsService } from '../notifications/notifications.service';
+import { REVIEW_CONFIGURATION_STATUSES } from './submission-workflow.constants';
 
 @Injectable()
 export class SubmissionFileService {
@@ -287,6 +291,60 @@ export class SubmissionFileService {
     }
   }
 
+  /** Called while the submission row is held by the review-start transaction. */
+  async captureReviewPackage(
+    em: EntityManager,
+    submissionId: string,
+    round: number,
+  ): Promise<void> {
+    const repo = em.getRepository(SubmissionFile);
+    if (await repo.existsBy({ submissionId, reviewPackageRound: round }))
+      return;
+
+    const files = await repo
+      .createQueryBuilder('file')
+      .setLock('pessimistic_write')
+      .where('file.submissionId = :submissionId', { submissionId })
+      .andWhere('file.fileStage = :stage', {
+        stage: SubmissionFileStage.REVIEW,
+      })
+      .andWhere('file.reviewPackageRound IS NULL')
+      .andWhere('file.kind != :response', { response: 'review_response' })
+      .orderBy('file.createdAt', 'ASC')
+      .addOrderBy('file.id', 'ASC')
+      .getMany();
+    if (
+      !files.some(
+        (file) =>
+          file.kind === 'manuscript' || file.kind === 'manuscript_constructor',
+      )
+    ) {
+      throw new BadRequestException({
+        message:
+          'Add a manuscript to the review package before starting peer review',
+        code: 'REVIEW_PACKAGE_INCOMPLETE',
+      });
+    }
+
+    // Uploads use fresh storage keys. A retained row keeps the shared bytes
+    // referenced even when the working file is replaced or deleted.
+    await repo.save(
+      files.map((file) =>
+        repo.create({
+          submissionId,
+          storageKey: file.storageKey,
+          originalName: file.originalName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          kind: REVIEW_PACKAGE_SNAPSHOT_KIND,
+          reviewPackageRound: round,
+          fileStage: SubmissionFileStage.SUBMISSION,
+          isPublic: false,
+        }),
+      ),
+    );
+  }
+
   async readAttachedConstructorDocxBuffer(
     slug: string,
     user: RequestUser,
@@ -465,6 +523,7 @@ export class SubmissionFileService {
     submissionSlug: string,
     fileId: string,
     user: RequestUser | null,
+    assignmentSlug?: string,
   ): Promise<{ file: SubmissionFile; path: string; downloadName: string }> {
     const subRow = await this.submissionsRepo.findOne({
       where: { slug: submissionSlug },
@@ -501,11 +560,11 @@ export class SubmissionFileService {
       });
     }
     await this.access.assertCanRead(sub, user);
-    const isEditor = this.access.hasPerm(
-      user,
-      PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
-    );
     const isAuthor = sub.authorId === user.sub;
+    const isEditor =
+      !isAuthor &&
+      !assignmentSlug &&
+      (await this.access.hasEditorialAccess(sub, user));
     // The author owns every other file on their submission, but a reviewer's
     // review file is editor-only until an editor releases it.
     if (
@@ -524,19 +583,47 @@ export class SubmissionFileService {
       if (file.kind === 'review_response' && file.reviewAssignmentId) {
         const assignment = await this.assignmentsRepo.findOne({
           where: { id: file.reviewAssignmentId },
-          select: ['reviewerId'],
+          select: ['reviewerId', 'slug'],
         });
-        if (!assignment || assignment.reviewerId !== user.sub) {
+        if (
+          !assignment ||
+          assignment.reviewerId !== user.sub ||
+          (assignmentSlug && assignment.slug !== assignmentSlug)
+        ) {
           throw new ForbiddenException({
             message: 'Access denied',
             code: 'FORBIDDEN',
           });
         }
-      } else if (file.fileStage !== SubmissionFileStage.REVIEW) {
-        throw new ForbiddenException({
-          message: 'Reviewers may only access files in the review package',
-          code: 'FORBIDDEN',
-        });
+      } else {
+        const round = file.reviewPackageRound ?? sub.revisionRound ?? 0;
+        const canDownloadPackage =
+          this.access.hasPerm(user, PERMISSION_SLUGS.REVIEW_SUBMIT) &&
+          (await this.assignmentsRepo.existsBy({
+            submissionId,
+            reviewerId: user.sub,
+            round,
+            ...(assignmentSlug ? { slug: assignmentSlug } : {}),
+            status: In([AssignmentStatus.ACCEPTED, AssignmentStatus.COMPLETED]),
+          }));
+        const isWorkingPackage =
+          file.reviewPackageRound == null &&
+          file.fileStage === SubmissionFileStage.REVIEW &&
+          REVIEW_CONFIGURATION_STATUSES.includes(sub.status) &&
+          !(await this.filesRepo.existsBy({
+            submissionId,
+            reviewPackageRound: round,
+          }));
+        if (
+          !canDownloadPackage ||
+          (file.reviewPackageRound == null && !isWorkingPackage)
+        ) {
+          throw new ForbiddenException({
+            message:
+              'Reviewers may only access files assigned to their review round',
+            code: 'FORBIDDEN',
+          });
+        }
       }
     }
     return {
@@ -773,7 +860,7 @@ export class SubmissionFileService {
     const file = await this.filesRepo.findOne({
       where: { id: fileId, submissionId },
     });
-    if (!file) {
+    if (!file || file.reviewPackageRound != null) {
       throw new NotFoundException({
         message: 'File not found',
         code: 'NOT_FOUND',

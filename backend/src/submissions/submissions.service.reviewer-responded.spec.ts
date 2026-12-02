@@ -100,6 +100,11 @@ describe('SubmissionsService reviewer.responded outbox', () => {
           async (fn: (em: EntityManager) => Promise<unknown>) => {
             const mockEm = {
               getRepository: jest.fn((entity: unknown) => {
+                if (entity === Submission) {
+                  return {
+                    findOneOrFail: jest.fn(async () => ({ ...submission })),
+                  };
+                }
                 if (entity === ReviewAssignment) {
                   return {
                     save: jest.fn(async (row: ReviewAssignment) => row),

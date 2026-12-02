@@ -450,6 +450,7 @@ export class SubmissionsService implements OnModuleInit {
     options?: {
       assignmentSlug?: string;
       emitReviewerInvited?: boolean;
+      expectedRound?: number;
       responseDueAt?: string;
       reviewDueAt?: string;
       editorInstructions?: string;
@@ -526,8 +527,14 @@ export class SubmissionsService implements OnModuleInit {
     submissionSlug: string,
     fileId: string,
     user: RequestUser | null,
+    assignmentSlug?: string,
   ) {
-    return this.files.getFileForUser(submissionSlug, fileId, user);
+    return this.files.getFileForUser(
+      submissionSlug,
+      fileId,
+      user,
+      assignmentSlug,
+    );
   }
 
   async deleteFile(submissionSlug: string, fileId: string, user: RequestUser) {

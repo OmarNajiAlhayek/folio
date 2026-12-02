@@ -28,8 +28,9 @@ export async function claimStatusTransition(
   submissionId: string,
   expectedCurrent: SubmissionStatus,
   next: SubmissionStatus,
+  expectedRound?: number,
 ): Promise<void> {
-  const result = await em
+  const query = em
     .getRepository(Submission)
     .createQueryBuilder()
     .update(Submission)
@@ -47,8 +48,11 @@ export async function claimStatusTransition(
       updatedAt: () => 'now()',
     })
     .where('id = :id', { id: submissionId })
-    .andWhere('status = :expectedCurrent', { expectedCurrent })
-    .execute();
+    .andWhere('status = :expectedCurrent', { expectedCurrent });
+  if (expectedRound !== undefined) {
+    query.andWhere('revision_round = :expectedRound', { expectedRound });
+  }
+  const result = await query.execute();
 
   if (!result.affected) {
     throw new ConflictException({

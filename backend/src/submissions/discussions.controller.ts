@@ -34,7 +34,7 @@ import { EmailVerifiedGuard } from '../users/email-verified.guard';
 import { ReviewDiscussionService } from './review-discussion.service';
 
 const DISCUSSION_FILES = FilesInterceptor('files', 5, {
-  limits: { fileSize: 5 * 1024 * 1024, fields: 5 },
+  limits: { fileSize: 5 * 1024 * 1024, fields: 6 },
 });
 
 function isAssignmentRoute(request: Request) {
@@ -100,9 +100,19 @@ function parseDraft(
   if (typeof raw.subject !== 'string' || raw.subject.length > 500) {
     throw new BadRequestException('Invalid discussion subject');
   }
+  const round = raw.expectedRound;
+  if (
+    round !== undefined &&
+    (typeof round !== 'string' ||
+      !/^\d+$/.test(round) ||
+      !Number.isSafeInteger(Number(round)))
+  ) {
+    throw new BadRequestException('Invalid review round');
+  }
   return {
     ...parseEntry(raw, files),
     subject: raw.subject,
+    expectedRound: round === undefined ? undefined : Number(round),
     participantIds:
       raw.participantIds === undefined
         ? undefined

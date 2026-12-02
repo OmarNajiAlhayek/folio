@@ -17,6 +17,7 @@ import {
 import { DiscussionAttachment } from '../entities/discussion-attachment.entity';
 import { DiscussionParticipant } from '../entities/discussion-participant.entity';
 import { DiscussionStage } from '../entities/discussion-stage.enum';
+import { assertExpectedReviewRound } from './review-round-history';
 import { Notification } from '../entities/notification.entity';
 import { OutboundEvent } from '../entities/outbound-event.entity';
 import {
@@ -70,6 +71,7 @@ type DiscussionEntry = {
 };
 
 type DiscussionDraft = DiscussionEntry & {
+  expectedRound?: number;
   subject: string;
   participantIds?: string[];
 };
@@ -640,11 +642,17 @@ export class ReviewDiscussionService {
           const page = assignment?.slug
             ? `/assignments/${encodeURIComponent(assignment.slug)}/review`
             : `/submissions/${encodeURIComponent(submission.slug ?? submission.id)}`;
+          const roundParam =
+            !assignment &&
+            thread.stage === DiscussionStage.REVIEW &&
+            thread.round !== null
+              ? `&reviewRound=${thread.round + 1}`
+              : '';
           return {
             userId,
             type: NOTIFICATION_TYPE.DISCUSSION_MESSAGE,
             params: {},
-            href: `${page}?discussionStage=${thread.stage}#discussion-${thread.id}`,
+            href: `${page}?discussionStage=${thread.stage}${roundParam}#discussion-${thread.id}`,
             idempotencyKey: discussionMessageKey(messageId, userId),
           };
         }),
@@ -690,6 +698,9 @@ export class ReviewDiscussionService {
             }
             return { row: this.threadJson(savedContext, thread), pending: [] };
           }
+        }
+        if (stage === DiscussionStage.REVIEW) {
+          assertExpectedReviewRound(draft.expectedRound, context.round ?? 0);
         }
         let requested = draft.participantIds ?? [];
         if (!draft.participantIds && scope.assignment) {

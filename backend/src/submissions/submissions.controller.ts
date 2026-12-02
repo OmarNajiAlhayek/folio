@@ -380,6 +380,8 @@ export class SubmissionsController {
       dto.messageForAuthor,
       {
         revisionSeverity: dto.revisionSeverity,
+        expectedRound: dto.expectedRound,
+        expectedStatus: dto.expectedStatus,
         releaseReviewFileIds: dto.releaseReviewFileIds,
         releaseReviewIds: dto.releaseReviewIds,
       },
@@ -401,6 +403,7 @@ export class SubmissionsController {
       folioLocale,
       {
         responseDueAt: dto.responseDueAt,
+        expectedRound: dto.expectedRound,
         reviewDueAt: dto.reviewDueAt,
         editorInstructions: dto.editorInstructions,
       },
@@ -543,9 +546,15 @@ export class SubmissionsController {
     @Param('slug') slug: string,
     @Param('fileId', ParseUUIDPipe) fileId: string,
     @CurrentUser() user: RequestUser,
+    @Query('reviewAssignment') assignmentSlug?: string,
   ) {
     const { file, path, downloadName } =
-      await this.submissionsService.getFileForUser(slug, fileId, user);
+      await this.submissionsService.getFileForUser(
+        slug,
+        fileId,
+        user,
+        assignmentSlug,
+      );
     return new StreamableFile(createReadStream(path), {
       type: file.mimeType,
       disposition: `inline; filename="${encodeURIComponent(downloadName)}"`,

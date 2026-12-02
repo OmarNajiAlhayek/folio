@@ -1,4 +1,5 @@
 import { Submission } from '../entities/submission.entity';
+import { AssignmentStatus } from '../entities/review-assignment.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { submissionToViewerJson } from './submission-response.mapper';
 
@@ -201,6 +202,7 @@ describe('submissionToViewerJson reviewer review files', () => {
     const json = submissionToViewerJson(
       build([manuscript, reviewFile]),
       'reviewer',
+      { round: 0, status: AssignmentStatus.ACCEPTED },
     );
     expect(fileKinds(json)).toEqual(['manuscript']);
   });
@@ -228,6 +230,7 @@ describe('submissionToViewerJson author review progress', () => {
     reviewAssignments: [
       {
         id: 'asg-b',
+        round: 2,
         assignedAt: new Date('2026-01-05'),
         respondedAt: new Date('2026-01-06'),
         reviewDueAt: new Date('2026-02-01'),
@@ -238,6 +241,7 @@ describe('submissionToViewerJson author review progress', () => {
       },
       {
         id: 'asg-a',
+        round: 2,
         assignedAt: new Date('2026-01-01'),
         respondedAt: new Date('2026-01-02'),
         reviewDueAt: new Date('2026-01-20'),

@@ -5,10 +5,12 @@ import {
   IsArray,
   IsEnum,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
+  Min,
 } from 'class-validator';
 
 import { SubmissionStatus } from '../../entities/submission-status.enum';
@@ -21,6 +23,17 @@ export class UpdateStatusDto {
   @ApiProperty({ enum: SubmissionStatus })
   @IsEnum(SubmissionStatus)
   status: SubmissionStatus;
+
+  @ApiPropertyOptional({ enum: SubmissionStatus })
+  @IsOptional()
+  @IsEnum(SubmissionStatus)
+  expectedStatus?: SubmissionStatus;
+
+  @ApiPropertyOptional({ minimum: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedRound?: number;
 
   @ApiPropertyOptional({
     description:
