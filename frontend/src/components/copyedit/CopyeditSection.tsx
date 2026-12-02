@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useQueryClient } from '@tanstack/react-query';
 import { apiJson, apiUpload } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { useToastApiError } from '@/lib/use-toast-api-error';
@@ -43,6 +44,7 @@ type CopyeditAssignmentRow = {
 export function CopyeditSection({
   submissionSlug,
   submissionStatus,
+  productionStartedAt,
   files,
   isAuthor,
   isEditor,
@@ -51,6 +53,7 @@ export function CopyeditSection({
 }: {
   submissionSlug: string;
   submissionStatus: string;
+  productionStartedAt?: string | null;
   files: {
     id: string;
     kind?: string;
@@ -63,6 +66,8 @@ export function CopyeditSection({
   onReload: () => void;
 }) {
   const t = useTranslations('Copyedit');
+  const tDiscussion = useTranslations('Discussions');
+  const queryClient = useQueryClient();
   const canAssign = permissions.includes(
     PERMISSION_SLUGS.SUBMISSION_ASSIGN_COPYEDITOR,
   );
@@ -70,6 +75,7 @@ export function CopyeditSection({
   const [selectedCopyeditor, setSelectedCopyeditor] = useState('');
   const [fileId, setFileId] = useState('');
   const [publishIssueId, setPublishIssueId] = useState('');
+  const [productionMembers, setProductionMembers] = useState<string[]>([]);
   const [assignments, setAssignments] = useState<CopyeditAssignmentRow[]>([]);
   const [notes, setNotes] = useState<CopyeditNoteRow[]>([]);
   const [busy, setBusy] = useState(false);
@@ -158,6 +164,27 @@ export function CopyeditSection({
       await load();
     } catch (err) {
       showApiError(err, t('readyFailed'), { id: 'copyedit-mark-ready' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startProduction() {
+    setBusy(true);
+    try {
+      await apiJson(
+        `/submissions/${encodeURIComponent(submissionSlug)}/production`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ participantIds: productionMembers }),
+        },
+      );
+      await queryClient.invalidateQueries({ queryKey: ['discussionStages'] });
+      onReload();
+    } catch (err) {
+      showApiError(err, tDiscussion('productionError'), {
+        id: 'start-production',
+      });
     } finally {
       setBusy(false);
     }
@@ -258,8 +285,50 @@ export function CopyeditSection({
         </div>
       )}
 
-      {canPublishOverride && (
+      {canPublishOverride && !productionStartedAt && (
+        <div className="mt-4 space-y-3 rounded-lg border border-accent/20 bg-accent/5 p-4">
+          <fieldset className="space-y-1 text-sm" disabled={busy}>
+            <legend className="font-medium">
+              {tDiscussion('productionTeam')}
+            </legend>
+            {assignments.map(
+              ({ copyeditor }) =>
+                copyeditor && (
+                  <label
+                    key={copyeditor.id}
+                    className="flex items-center gap-2"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={productionMembers.includes(copyeditor.id)}
+                      onChange={(event) => {
+                        setProductionMembers(
+                          event.target.checked
+                            ? [...productionMembers, copyeditor.id]
+                            : productionMembers.filter(
+                                (id) => id !== copyeditor.id,
+                              ),
+                        );
+                      }}
+                    />
+                    {copyeditor.displayName}
+                  </label>
+                ),
+            )}
+          </fieldset>
+          <button
+            type="button"
+            disabled={busy}
+            className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            onClick={() => void startProduction()}
+          >
+            {tDiscussion('startProduction')}
+          </button>
+        </div>
+      )}
+      {canPublishOverride && productionStartedAt && (
         <div className="mt-4 rounded-lg border border-accent/20 bg-accent/5 p-4">
+          <h3 className="font-semibold">{tDiscussion('production')}</h3>
           <p className="text-sm text-ink/70">{t('publishEditorHint')}</p>
           <label className="mt-3 block text-sm">
             {t('finalGalley')}

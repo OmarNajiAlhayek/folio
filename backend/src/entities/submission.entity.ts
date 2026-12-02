@@ -266,6 +266,21 @@ export class Submission extends BaseEntity {
   @Column({ name: 'published_at', type: 'timestamptz', nullable: true })
   publishedAt: Date | null;
 
+  @Column({
+    name: 'production_started_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  productionStartedAt: Date | null;
+
+  @Column({
+    name: 'production_participant_ids',
+    type: 'uuid',
+    array: true,
+    default: '{}',
+  })
+  productionParticipantIds: string[];
+
   /** Set when the article is indexed in the ai-service similarity corpus. */
   @Column({
     name: 'similarity_indexed_at',

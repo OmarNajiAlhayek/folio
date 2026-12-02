@@ -11,6 +11,9 @@ import { registerFolioEmailPartials } from '@folio/shared/email/register-folio-e
 const TEMPLATES_DIR = join(__dirname, '..', '..', 'templates');
 
 const FILE_FALLBACK: Record<string, { subject: string }> = {
+  'discussion-message': {
+    subject: '{{#if isArabic}}رسالة نقاش جديدة{{else}}New discussion message{{/if}}',
+  },
   'reviewer-invited': {
     subject: `Review invitation: {{#if submissionTitle}}{{submissionTitle}}{{else}}journal manuscript{{/if}}`,
   },
@@ -64,6 +67,7 @@ const FILE_FALLBACK: Record<string, { subject: string }> = {
 
 /** Must match `email.email_template` CHECK + transactional handlers. */
 const ALLOWED = new Set([
+  'discussion-message',
   'reviewer-invited',
   'reminder-due',
   'copyedit-assigned',

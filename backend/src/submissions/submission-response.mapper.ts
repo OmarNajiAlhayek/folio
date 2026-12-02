@@ -163,6 +163,7 @@ export function submissionToViewerJson(
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     publishedAt: s.publishedAt,
+    productionStartedAt: s.productionStartedAt,
     reviewMethod: s.reviewMethod,
     files: visibleFiles.map((f) =>
       fileToJson(f, {

@@ -15,6 +15,8 @@ import { RefreshSession } from '../entities/refresh-session.entity';
 import { ReviewAssignment } from '../entities/review-assignment.entity';
 import { ReviewDiscussion } from '../entities/review-discussion.entity';
 import { ReviewDiscussionMessage } from '../entities/review-discussion-message.entity';
+import { DiscussionParticipant } from '../entities/discussion-participant.entity';
+import { DiscussionAttachment } from '../entities/discussion-attachment.entity';
 import { Review } from '../entities/review.entity';
 import { JournalSection } from '../entities/journal-section.entity';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
@@ -56,6 +58,8 @@ export const dataSourceOptions: DataSourceOptions = {
     ReviewAssignment,
     ReviewDiscussion,
     ReviewDiscussionMessage,
+    DiscussionParticipant,
+    DiscussionAttachment,
     Review,
     JournalSection,
     SectionEditorLink,

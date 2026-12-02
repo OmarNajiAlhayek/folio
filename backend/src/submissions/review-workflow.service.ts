@@ -594,22 +594,6 @@ export class ReviewWorkflowService {
     if (sub) {
       payload.submission = submissionToViewerJson(sub, 'reviewer');
     }
-    if (a.discussions) {
-      payload.discussions = a.discussions.map((d) => ({
-        id: d.id,
-        subject: d.subject,
-        createdAt: d.createdAt,
-        messages:
-          d.messages?.map((m) => ({
-            id: m.id,
-            body: m.body,
-            createdAt: m.createdAt,
-            author: m.author
-              ? { id: m.author.id, displayName: m.author.displayName }
-              : null,
-          })) ?? [],
-      }));
-    }
     return payload;
   }
 
@@ -636,9 +620,6 @@ export class ReviewWorkflowService {
         'submission.author',
         'assignedBy',
         'review',
-        'discussions',
-        'discussions.messages',
-        'discussions.messages.author',
       ],
     });
     if (!assignment) {

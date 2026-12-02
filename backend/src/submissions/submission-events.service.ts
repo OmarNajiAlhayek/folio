@@ -16,6 +16,7 @@ import type {
   CopyeditAssignedEvent,
   CopyeditAuthorReadyEvent,
   CopyeditQueriesSentEvent,
+  DiscussionMessageEvent,
   ReviewerInvitedEvent,
   ReviewerRespondedEvent,
   ReviewerRespondedOutcome,
@@ -72,6 +73,44 @@ export class SubmissionEventsService {
     if (pending.length > 0) {
       this.notifications.emitCreated(pending);
     }
+  }
+
+  async enqueueDiscussionEmails(
+    messageId: string,
+    pending: Notification[],
+    em: EntityManager,
+  ): Promise<void> {
+    if (!pending.length) return;
+    const recipients = await em.getRepository(User).find({
+      where: {
+        id: In(pending.map(({ userId }) => userId)),
+        discussionEmailsEnabled: true,
+      },
+      select: ['id', 'email', 'emailVerifiedAt', 'preferredLocale'],
+    });
+    const byId = new Map(recipients.map((user) => [user.id, user]));
+    await this.eventPublisher.enqueueMany(
+      pending.flatMap((notice) => {
+        const user = byId.get(notice.userId);
+        if (!user?.emailVerifiedAt) return [];
+        const emailLocale = resolveEmailLocale({
+          recipientPreferred: user.preferredLocale,
+          siteDefault: this.config.get<string>('DEFAULT_EMAIL_LOCALE', 'en'),
+        });
+        const payload: DiscussionMessageEvent = {
+          type: 'DiscussionMessage',
+          occurredAt: notice.createdAt.toISOString(),
+          idempotencyKey: notice.idempotencyKey,
+          messageId,
+          recipientId: user.id,
+          email: user.email,
+          emailLocale,
+          discussionUrl: `${this.appBaseUrl()}/${emailLocale}${notice.href}`,
+        };
+        return [{ routingKey: ROUTING_KEY.discussionMessage, payload }];
+      }),
+      em,
+    );
   }
 
   async enqueueReviewerInvitedEvent(

@@ -140,6 +140,7 @@ export type PublicUserProfile = {
   };
   /** `en` | `ar` when set — controls outbound email language resolution. */
   preferredLocale: string | null;
+  discussionEmailsEnabled: boolean;
   emailVerified: boolean;
   /** False for ORCID-only accounts until a password is set. */
   hasPassword: boolean;
@@ -335,9 +336,16 @@ export class UsersService {
   async patchMe(
     userId: string,
     preferredLocale: 'en' | 'ar' | null | undefined,
+    discussionEmailsEnabled?: boolean,
   ): Promise<PublicUserProfile> {
-    if (preferredLocale !== undefined) {
-      await this.usersRepo.update({ id: userId }, { preferredLocale });
+    if (
+      preferredLocale !== undefined ||
+      discussionEmailsEnabled !== undefined
+    ) {
+      await this.usersRepo.update(
+        { id: userId },
+        { preferredLocale, discussionEmailsEnabled },
+      );
     }
     const profile = await this.toPublicProfile(userId);
     if (!profile) {
@@ -609,6 +617,7 @@ export class UsersService {
         maxActiveReviews: user.reviewerMaxActiveReviews,
       },
       preferredLocale: user.preferredLocale,
+      discussionEmailsEnabled: user.discussionEmailsEnabled,
       emailVerified: user.emailVerifiedAt != null,
       hasPassword: user.passwordHash != null,
       orcidLinked,

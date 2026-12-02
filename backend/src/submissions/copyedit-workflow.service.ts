@@ -671,6 +671,9 @@ export class CopyeditWorkflowService {
         code: 'VALIDATION_ERROR',
       });
     }
+    if (!s.productionStartedAt) {
+      throw new BadRequestException('Start production before publishing');
+    }
     const pending: Notification[] = [];
     const saved = await this.submissionsRepo.manager.transaction(async (em) => {
       const submissionRepo = em.getRepository(Submission);

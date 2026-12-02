@@ -75,6 +75,7 @@ export type MeProfile = {
     maxActiveReviews: number | null;
   };
   preferredLocale: string | null;
+  discussionEmailsEnabled?: boolean;
   emailVerified: boolean;
   hasPassword: boolean;
   orcidLinked: boolean;

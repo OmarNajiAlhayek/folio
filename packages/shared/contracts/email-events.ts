@@ -547,7 +547,19 @@ export type SectionEditorAssignedEvent = {
   queueUrl: string;
 };
 
+export type DiscussionMessageEvent = {
+  type: 'DiscussionMessage';
+  occurredAt: string;
+  idempotencyKey: string;
+  messageId: string;
+  recipientId: string;
+  email: string;
+  emailLocale: 'en' | 'ar';
+  discussionUrl: string;
+};
+
 export type FolioEvent =
+  | DiscussionMessageEvent
   | ReviewerInvitedEvent
   | ReviewerRespondedEvent
   | ReminderDueEvent
@@ -569,6 +581,7 @@ export type FolioEvent =
   | SectionEditorAssignedEvent;
 
 export const ROUTING_KEY = {
+  discussionMessage: 'discussion.message',
   reviewerInvited: 'reviewer.invited',
 
   reviewerResponded: 'reviewer.responded',

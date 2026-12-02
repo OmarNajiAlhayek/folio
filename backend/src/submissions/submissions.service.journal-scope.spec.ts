@@ -18,8 +18,17 @@ import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { SubmissionReviewMethod } from '../entities/submission-review-method.enum';
 import { SubmissionFileStage } from '../entities/submission-file-stage.enum';
-import { AssignmentStatus } from '../entities/review-assignment.entity';
-import { CopyeditAssignmentStatus } from '../entities/copyedit-assignment.entity';
+import {
+  AssignmentStatus,
+  ReviewAssignment,
+} from '../entities/review-assignment.entity';
+import {
+  CopyeditAssignment,
+  CopyeditAssignmentStatus,
+} from '../entities/copyedit-assignment.entity';
+import { DiscussionParticipant } from '../entities/discussion-participant.entity';
+import { DiscussionStage } from '../entities/discussion-stage.enum';
+import { User } from '../entities/user.entity';
 import { ReviewDiscussion } from '../entities/review-discussion.entity';
 import { ReviewDiscussionMessage } from '../entities/review-discussion-message.entity';
 import { PERMISSION_SLUGS, ROLE_SLUGS } from '../rbac/permission-slugs';
@@ -41,6 +50,8 @@ describe('Submission journal scope', () => {
     authorId: 'author-1',
     journalId: JOURNAL,
     status: SubmissionStatus.SUBMITTED,
+    revisionRound: 0,
+    reviewMethod: SubmissionReviewMethod.DOUBLE_ANONYMOUS,
   } as Submission;
 
   const staffPerms = [
@@ -181,12 +192,20 @@ describe('Submission journal scope', () => {
     };
     const discussionsRepo = {
       find: discussionsFind,
+      maximum: jest.fn().mockResolvedValue(null),
+      createQueryBuilder: jest.fn(() => ({
+        select: jest.fn().mockReturnThis(),
+        distinct: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([]),
+      })),
       create: jest.fn((row: object) => ({ id: 'disc-1', ...row })),
       save: jest.fn((row: object) => Promise.resolve(row)),
       findOneOrFail: jest.fn().mockResolvedValue({
         id: 'disc-1',
         assignmentId: 'asg-1',
         subject: 'Note',
+        participants: [],
         messages: [],
       }),
     };
@@ -194,19 +213,31 @@ describe('Submission journal scope', () => {
       create: jest.fn((row: object) => ({ id: 'message-1', ...row })),
       save: jest.fn((row: object) => Promise.resolve(row)),
     };
+    const assignment = {
+      id: 'asg-1',
+      slug: 'asg-1',
+      reviewerId: reviewer.sub,
+      round: 0,
+      status: AssignmentStatus.ACCEPTED,
+      submission,
+    };
     const repositories = new Map<unknown, unknown>([
       [SubmissionFile, filesRepo],
       [ReviewDiscussion, discussionsRepo],
       [ReviewDiscussionMessage, messagesRepo],
       [SectionEditorAssignment, sectionAssignmentsRepo],
+      [Submission, { findOneOrFail: jest.fn().mockResolvedValue(submission) }],
+      [ReviewAssignment, { find: jest.fn().mockResolvedValue([assignment]) }],
+      [CopyeditAssignment, { find: copyeditFind }],
+      [DiscussionParticipant, { insert: jest.fn() }],
+      [User, { find: jest.fn().mockResolvedValue([]) }],
     ]);
+    const getRepository = (entity: unknown) => repositories.get(entity);
     const workflowManager = {
+      getRepository,
       transaction: (
         work: (em: { getRepository: (entity: unknown) => unknown }) => unknown,
-      ) =>
-        work({
-          getRepository: (entity) => repositories.get(entity),
-        }),
+      ) => work({ getRepository }),
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -228,13 +259,7 @@ describe('Submission journal scope', () => {
             ),
             findOne: jest.fn((opts: { where?: { slug?: string } }) => {
               if (opts?.where?.slug !== 'asg-1') return Promise.resolve(null);
-              return Promise.resolve({
-                id: 'asg-1',
-                slug: 'asg-1',
-                reviewerId: reviewer.sub,
-                status: AssignmentStatus.ACCEPTED,
-                submission,
-              });
+              return Promise.resolve(assignment);
             }),
           },
           copyeditAssignmentsRepo: {
@@ -566,11 +591,11 @@ describe('Submission journal scope', () => {
 
     it('scopes an editor discussion and still lets the reviewer open one', async () => {
       await expectOutOfScope(
-        discussions.createDiscussion(
-          'asg-1',
-          editorEngj,
-          'Question',
-          'Please clarify the method.',
+        discussions.scope('asg-1', editorEngj, true).then((scope) =>
+          discussions.create(scope, DiscussionStage.REVIEW, {
+            subject: 'Question',
+            body: 'Please clarify the method.',
+          }),
         ),
       );
       expect(discussionsFind).not.toHaveBeenCalled();
@@ -579,11 +604,11 @@ describe('Submission journal scope', () => {
         discussions.listDiscussions('asg-1', reviewer),
       ).resolves.toEqual([]);
       await expect(
-        discussions.createDiscussion(
-          'asg-1',
-          editorReviewer,
-          'From the reviewer',
-          'I am the assigned reviewer.',
+        discussions.scope('asg-1', editorReviewer, true).then((scope) =>
+          discussions.create(scope, DiscussionStage.REVIEW, {
+            subject: 'From the reviewer',
+            body: 'I am the assigned reviewer.',
+          }),
         ),
       ).resolves.toMatchObject({ id: 'disc-1' });
       expect(
@@ -592,7 +617,7 @@ describe('Submission journal scope', () => {
         [
           expect.objectContaining({
             userId: editorMedj.sub,
-            type: 'review_discussion_message',
+            type: 'discussion_message',
           }),
         ],
         expect.anything(),

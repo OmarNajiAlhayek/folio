@@ -14,7 +14,6 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
-import { IsString, MaxLength } from 'class-validator';
 import { ReviewWorkflowService } from './review-workflow.service';
 import { ReviewDiscussionService } from './review-discussion.service';
 import { SubmissionFileService } from './submission-file.service';
@@ -26,15 +25,6 @@ import { EmailVerifiedGuard } from '../users/email-verified.guard';
 import { PERMISSION_SLUGS } from '../rbac/permission-slugs';
 import { CreateReviewDto } from '../reviews/dto/create-review.dto';
 import { submissionFileMulterOptions } from './submission-file-multer.options';
-
-class CreateDiscussionDto {
-  @IsString() @MaxLength(500) subject: string;
-  @IsString() @MaxLength(50000) body: string;
-}
-
-class AddMessageDto {
-  @IsString() @MaxLength(50000) body: string;
-}
 
 @ApiTags('assignments')
 @Controller('assignments')
@@ -55,8 +45,15 @@ export class AssignmentsController {
 
   @Get(':slug')
   @Permissions(PERMISSION_SLUGS.ASSIGNMENT_VIEW_OWN)
-  myAssignment(@Param('slug') slug: string, @CurrentUser() user: RequestUser) {
-    return this.reviewWorkflow.getMyAssignmentBySlug(slug, user.sub);
+  async myAssignment(
+    @Param('slug') slug: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    const row = await this.reviewWorkflow.getMyAssignmentBySlug(slug, user.sub);
+    if (row.status === 'accepted' || row.status === 'completed') {
+      row.discussions = await this.reviewDiscussion.listDiscussions(slug, user);
+    }
+    return row;
   }
 
   @Post(':slug/accept')
@@ -132,56 +129,5 @@ export class AssignmentsController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.fileService.deleteReviewerFile(slug, user.sub, fileId);
-  }
-
-  // ── Review discussions ───────────────────────────────────────────────────
-
-  @Get(':slug/discussions')
-  @Permissions(
-    PERMISSION_SLUGS.ASSIGNMENT_VIEW_OWN,
-    PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
-    PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE,
-  )
-  listDiscussions(
-    @Param('slug') slug: string,
-    @CurrentUser() user: RequestUser,
-  ) {
-    return this.reviewDiscussion.listDiscussions(slug, user);
-  }
-
-  @Post(':slug/discussions')
-  @UseGuards(EmailVerifiedGuard)
-  @Permissions(
-    PERMISSION_SLUGS.ASSIGNMENT_VIEW_OWN,
-    PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
-    PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE,
-  )
-  createDiscussion(
-    @Param('slug') slug: string,
-    @CurrentUser() user: RequestUser,
-    @Body() dto: CreateDiscussionDto,
-  ) {
-    return this.reviewDiscussion.createDiscussion(
-      slug,
-      user,
-      dto.subject,
-      dto.body,
-    );
-  }
-
-  @Post(':slug/discussions/:discussionId/messages')
-  @UseGuards(EmailVerifiedGuard)
-  @Permissions(
-    PERMISSION_SLUGS.ASSIGNMENT_VIEW_OWN,
-    PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
-    PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE,
-  )
-  addMessage(
-    @Param('slug') slug: string,
-    @Param('discussionId') discussionId: string,
-    @CurrentUser() user: RequestUser,
-    @Body() dto: AddMessageDto,
-  ) {
-    return this.reviewDiscussion.addMessage(slug, discussionId, user, dto.body);
   }
 }

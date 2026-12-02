@@ -160,6 +160,7 @@ export default function DashboardPage() {
   const [invitesLoaded, setInvitesLoaded] = useState(false);
   const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
   const [emailPref, setEmailPref] = useState<'' | 'en' | 'ar'>('');
+  const [discussionEmails, setDiscussionEmails] = useState(true);
   const [emailPrefBusy, setEmailPrefBusy] = useState(false);
   const { resolve: resolveApiError } = useApiErrorMessages();
   const tApi = useTranslations('ApiErrors');
@@ -169,6 +170,7 @@ export default function DashboardPage() {
     if (!me) return;
     const p = me.preferredLocale;
     setEmailPref(p === 'en' || p === 'ar' ? p : '');
+    setDiscussionEmails(me.discussionEmailsEnabled ?? true);
   }, [me]);
 
   useEffect(() => {
@@ -274,6 +276,7 @@ export default function DashboardPage() {
         method: 'PATCH',
         body: JSON.stringify({
           preferredLocale: emailPref === '' ? null : emailPref,
+          discussionEmailsEnabled: discussionEmails,
         }),
       });
       queryClient.setQueryData(queryKeys.me, profile);
@@ -660,6 +663,11 @@ export default function DashboardPage() {
                 {t('emailLanguageSave')}
               </Button>
             </div>
+            <label className="mt-4 flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" checked={discussionEmails} disabled={emailPrefBusy}
+                onChange={(event) => setDiscussionEmails(event.target.checked)} />
+              {t('discussionEmailPreference')}
+            </label>
           </section>
 
           <ActiveSessionsCard />
