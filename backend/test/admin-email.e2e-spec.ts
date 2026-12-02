@@ -26,12 +26,14 @@ import { configureNestTestApp } from './configure-nest-test-app';
 
 describe('Admin email (e2e)', () => {
   let app: INestApplication<App>;
-  let editorToken: string;
+  let systemManagerToken: string;
+  const originalReturnBearer = process.env.AUTH_RETURN_BEARER;
   let authorToken: string;
   /** When true, skip tests that require email-service migrations + seed rows. */
   let skipEmailAdminIntegration: boolean;
 
   beforeAll(async () => {
+    process.env.AUTH_RETURN_BEARER = 'true';
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -46,12 +48,14 @@ describe('Admin email (e2e)', () => {
     const password = 'E2eAdminEmail1!';
     const passwordHash = await bcrypt.hash(password, 6);
 
-    const editorUser = await usersService.create({
-      email: `admin-email-editor-${suffix}@test.local`,
+    const systemManager = await usersService.create({
+      email: `admin-email-system-manager-${suffix}@test.local`,
       passwordHash,
-      displayName: 'E2E Admin Email Editor',
+      displayName: 'E2E Admin Email System Manager',
     });
-    await rbacService.assignRoles(editorUser.id, [ROLE_SLUGS.JOURNAL_MANAGER]);
+    await rbacService.assignRoles(systemManager.id, [
+      ROLE_SLUGS.SYSTEM_MANAGER,
+    ]);
 
     await usersService.create({
       email: `admin-email-author-${suffix}@test.local`,
@@ -64,17 +68,20 @@ describe('Admin email (e2e)', () => {
         .post('/api/v1/auth/login')
         .send({ email, password });
 
-    const editorRes = await login(editorUser.email);
-    expect([200, 201]).toContain(editorRes.status);
-    editorToken = (editorRes.body as { accessToken: string }).accessToken;
+    const managerRes = await login(systemManager.email);
+    expect([200, 201]).toContain(managerRes.status);
+    systemManagerToken = (managerRes.body as { accessToken: string })
+      .accessToken;
+    expect(systemManagerToken).toEqual(expect.any(String));
 
     const authorRes = await login(`admin-email-author-${suffix}@test.local`);
     expect([200, 201]).toContain(authorRes.status);
     authorToken = (authorRes.body as { accessToken: string }).accessToken;
+    expect(authorToken).toEqual(expect.any(String));
 
     const probe = await request(app.getHttpServer())
       .get('/api/v1/admin/email/reminder-policy')
-      .set('Authorization', `Bearer ${editorToken}`);
+      .set('Authorization', `Bearer ${systemManagerToken}`);
 
     skipEmailAdminIntegration = probe.status !== 200;
     if (skipEmailAdminIntegration) {
@@ -85,7 +92,15 @@ describe('Admin email (e2e)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await app.close();
+    try {
+      await app?.close();
+    } finally {
+      if (originalReturnBearer === undefined) {
+        delete process.env.AUTH_RETURN_BEARER;
+      } else {
+        process.env.AUTH_RETURN_BEARER = originalReturnBearer;
+      }
+    }
   });
 
   it('GET /admin/email/reminder-policy without auth returns 401', () => {
@@ -107,7 +122,7 @@ describe('Admin email (e2e)', () => {
   it('GET /admin/email/templates/:key with invalid key returns 422', () => {
     return request(app.getHttpServer())
       .get('/api/v1/admin/email/templates/not-a-real-template')
-      .set('Authorization', `Bearer ${editorToken}`)
+      .set('Authorization', `Bearer ${systemManagerToken}`)
       .expect(422)
       .expect((res) => {
         expect((res.body as { code?: string }).code).toBe(
@@ -116,11 +131,11 @@ describe('Admin email (e2e)', () => {
       });
   });
 
-  it('GET /admin/email/reminder-policy as editor returns 200 when email DB is present', async () => {
+  it('GET /admin/email/reminder-policy as system manager returns 200 when email DB is present', async () => {
     if (skipEmailAdminIntegration) return;
     await request(app.getHttpServer())
       .get('/api/v1/admin/email/reminder-policy')
-      .set('Authorization', `Bearer ${editorToken}`)
+      .set('Authorization', `Bearer ${systemManagerToken}`)
       .expect(200)
       .expect((res) => {
         const b = res.body as {
@@ -138,7 +153,7 @@ describe('Admin email (e2e)', () => {
     if (skipEmailAdminIntegration) return;
     const cur = await request(app.getHttpServer())
       .get('/api/v1/admin/email/reminder-policy')
-      .set('Authorization', `Bearer ${editorToken}`)
+      .set('Authorization', `Bearer ${systemManagerToken}`)
       .expect(200);
     const { reviewDueInDays } = cur.body as {
       reviewDueInDays: number;
@@ -147,7 +162,7 @@ describe('Admin email (e2e)', () => {
 
     await request(app.getHttpServer())
       .patch('/api/v1/admin/email/reminder-policy')
-      .set('Authorization', `Bearer ${editorToken}`)
+      .set('Authorization', `Bearer ${systemManagerToken}`)
       .send({
         reviewDueInDays,
         expectedUpdatedAt: '1970-01-01T00:00:00.000Z',
@@ -164,7 +179,7 @@ describe('Admin email (e2e)', () => {
     if (skipEmailAdminIntegration) return;
     const res = await request(app.getHttpServer())
       .get('/api/v1/admin/email/templates/reviewer-invited')
-      .set('Authorization', `Bearer ${editorToken}`);
+      .set('Authorization', `Bearer ${systemManagerToken}`);
 
     expect([200, 404]).toContain(res.status);
     if (res.status === 404) {
@@ -182,7 +197,7 @@ describe('Admin email (e2e)', () => {
     if (skipEmailAdminIntegration) return;
     const res = await request(app.getHttpServer())
       .post('/api/v1/admin/email/templates/reviewer-invited/preview')
-      .set('Authorization', `Bearer ${editorToken}`)
+      .set('Authorization', `Bearer ${systemManagerToken}`)
       .send({});
 
     if (res.status === 404) {
@@ -219,12 +234,12 @@ describe('Admin email (e2e)', () => {
       .expect(403);
   });
 
-  it('POST /admin/email/outbox/:id/requeue as editor returns 404 for unknown id', () => {
+  it('POST /admin/email/outbox/:id/requeue as system manager returns 404 for unknown id', () => {
     return request(app.getHttpServer())
       .post(
         '/api/v1/admin/email/outbox/00000000-0000-4000-8000-000000000099/requeue',
       )
-      .set('Authorization', `Bearer ${editorToken}`)
+      .set('Authorization', `Bearer ${systemManagerToken}`)
       .expect(404);
   });
 
@@ -241,11 +256,11 @@ describe('Admin email (e2e)', () => {
       .expect(403);
   });
 
-  it('GET /admin/email/pipeline-status as editor returns 200 with stable shape when email DB is present', async () => {
+  it('GET /admin/email/pipeline-status as system manager returns 200 with stable shape when email DB is present', async () => {
     if (skipEmailAdminIntegration) return;
     const res = await request(app.getHttpServer())
       .get('/api/v1/admin/email/pipeline-status')
-      .set('Authorization', `Bearer ${editorToken}`)
+      .set('Authorization', `Bearer ${systemManagerToken}`)
       .expect(200);
     const b = res.body as {
       outbox: { pending: number; deadSample: unknown[] };

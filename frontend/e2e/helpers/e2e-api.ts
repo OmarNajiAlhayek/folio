@@ -118,12 +118,20 @@ export async function ensureUserExists(
       willingToReview: false,
     },
   });
-  if (res.ok() || res.status() === 409 || res.status() === 429) {
+  const status = res.status();
+  if (res.ok() || status === 409 || status === 429) {
     await verifyUserEmailIfNeeded(api, creds);
     return;
   }
+  if (status === 400) {
+    const error = (await res.json()) as { code?: string };
+    if (error.code === 'REGISTRATION_FAILED') {
+      await verifyUserEmailIfNeeded(api, creds);
+      return;
+    }
+  }
   throw new Error(
-    `Failed to ensure test user ${creds.email}: ${res.status()} ${await res.text()}`,
+    `Failed to ensure test user ${creds.email}: ${status} ${await res.text()}`,
   );
 }
 
