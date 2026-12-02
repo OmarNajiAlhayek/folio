@@ -2,6 +2,7 @@ import { createSampleSubmission } from './sample-content';
 import { DataSource, In } from 'typeorm';
 import { minimalPdf } from '../common/minimal-pdf';
 import type { RequestUser } from '../common/types/request-user';
+import { DiscussionStage } from '../entities/discussion-stage.enum';
 import {
   AssignmentStatus,
   ReviewAssignment,
@@ -163,7 +164,7 @@ export async function seedWorkflowSamples(options: {
   editors: SeedEditorRequests;
 }): Promise<void> {
   const {
-    ctx: { dataSource, submissionsService },
+    ctx: { dataSource, submissionsService, discussions },
     author,
     authorReq,
     reviewer,
@@ -353,12 +354,21 @@ export async function seedWorkflowSamples(options: {
       revAssignment.slug!,
       regionalReviewer.id,
     );
-    await submissionsService.submitReview(
+    await discussions.create(
+      await discussions.scope(revAssignment.slug!, edujEditorReq, true),
+      DiscussionStage.REVIEW,
+      {
+        subject: 'Clarification on the study groups',
+        body: 'Please check whether both groups received the same assignments and grading criteria. Flag any differences that could affect the comparison.',
+        expectedRound: revAssignment.round,
+      },
+    );
+    const review = await submissionsService.submitReview(
       revAssignment.slug!,
       regionalReviewer.id,
-      'For the author: please expand the methods section and clarify Figure 2. The contribution is promising.',
+      'Please explain how students were assigned to each group and whether both groups used the same grading criteria. Add the group sizes to Figure 2.',
       'For editor only: recommend major revisions; no concerns about ethics or overlap.',
-      ReviewRecommendation.REVISIONS,
+      ReviewRecommendation.MAJOR_REVISIONS,
     );
     await submissionsService.updateStatus(
       s.slug!,
@@ -366,9 +376,7 @@ export async function seedWorkflowSamples(options: {
       SubmissionStatus.REVISIONS_REQUESTED,
       undefined,
       'Please address the reviewers’ comments on methodology and expand the discussion before resubmitting.',
-      // Required since the revision-severity decision landed; matches the
-      // reviewer note above ("recommend major revisions").
-      { revisionSeverity: 'major' },
+      { revisionSeverity: 'major', releaseReviewIds: [review.id] },
     );
     await submissionsService.addFile(
       s.slug!,
@@ -407,17 +415,34 @@ export async function seedWorkflowSamples(options: {
   }
 
   // An author still needs to act on this decision in the guide demo.
-  const pendingRevisionTitle = '[Demo] Study design for formative feedback in large classes';
-  if (!(await findSampleSubmission(dataSource, author.id, pendingRevisionTitle))) {
-    const submission = await createSampleSubmission(dataSource, submissionsService, author.id, {
-      ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_EDUCATION)),
-      ...SAMPLE_REVISIONS_META,
-      title: pendingRevisionTitle,
-      titleAr: 'تصميم دراسة عن التغذية الراجعة التكوينية في الصفوف الكبيرة',
-      abstract: 'This study compares two approaches to formative feedback in a university statistics course. It documents the study design, the duration of the intervention, and the outcomes measured at the end of the course.',
-    });
+  const pendingRevisionTitle =
+    '[Demo] Study design for formative feedback in large classes';
+  if (
+    !(await findSampleSubmission(dataSource, author.id, pendingRevisionTitle))
+  ) {
+    const submission = await createSampleSubmission(
+      dataSource,
+      submissionsService,
+      author.id,
+      {
+        ...sampleJournalMetadata(
+          seedJournalId(press, SAMPLE_JOURNAL_EDUCATION),
+        ),
+        ...SAMPLE_REVISIONS_META,
+        title: pendingRevisionTitle,
+        titleAr: 'تصميم دراسة عن التغذية الراجعة التكوينية في الصفوف الكبيرة',
+        abstract:
+          'This study compares two approaches to formative feedback in a university statistics course. It documents the study design, the duration of the intervention, and the outcomes measured at the end of the course.',
+        abstractAr:
+          'تقارن الدراسة بين طريقتين لتقديم التغذية الراجعة التكوينية في مقرر جامعي في الإحصاء. وتوثّق تصميم الدراسة، ومدة تطبيق كل طريقة، والنتائج التي قِيست في نهاية المقرر.',
+      },
+    );
     await attachStandardFilePackage(
-      submissionsService, submission.slug!, authorReq, minimalPdf(pendingRevisionTitle), 'study-design.pdf',
+      submissionsService,
+      submission.slug!,
+      authorReq,
+      minimalPdf(pendingRevisionTitle),
+      'study-design.pdf',
     );
     await submissionsService.submit(submission.slug!, authorReq);
     await submissionsService.updateStatus(

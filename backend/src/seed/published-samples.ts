@@ -1,6 +1,5 @@
 import { SubmissionFile } from '../entities/submission-file.entity';
 import { createSampleSubmission } from './sample-content';
-import { DataSource } from 'typeorm';
 import { minimalPdf } from '../common/minimal-pdf';
 import type { RequestUser } from '../common/types/request-user';
 import {
@@ -61,9 +60,51 @@ async function addRevisionManuscriptAfterNote(options: {
   );
 }
 
+async function publishSample(options: {
+  ctx: SeedContext;
+  submission: Submission;
+  editorReq: RequestUser;
+  copyeditorId: string;
+  revisionFilename: string;
+  journalSlug: string;
+  press: SeededPress;
+}): Promise<void> {
+  const {
+    ctx: { dataSource, submissionsService, discussions },
+    submission,
+    editorReq,
+    copyeditorId,
+    revisionFilename,
+    journalSlug,
+    press,
+  } = options;
+  const slug = submission.slug!;
+  const issue = await placeSampleForPublication(
+    dataSource,
+    submission.id,
+    journalSlug,
+    press,
+  );
+  const finalFile = await dataSource
+    .getRepository(SubmissionFile)
+    .findOneByOrFail({
+      submissionId: submission.id,
+      kind: 'manuscript',
+      originalName: revisionFilename,
+    });
+  await discussions.startProduction(await discussions.scope(slug, editorReq), [
+    copyeditorId,
+  ]);
+  await submissionsService.publishSubmission(
+    slug,
+    editorReq,
+    issue.id,
+    finalFile.id,
+  );
+}
+
 async function resumePublishedSampleSeed(options: {
-  dataSource: DataSource;
-  submissionsService: SeedContext['submissionsService'];
+  ctx: SeedContext;
   author: User;
   authorReq: RequestUser;
   revisionFilename: string;
@@ -74,8 +115,7 @@ async function resumePublishedSampleSeed(options: {
   logLabel: string;
 }): Promise<void> {
   const {
-    dataSource,
-    submissionsService,
+    ctx,
     author,
     authorReq,
     revisionFilename,
@@ -85,6 +125,7 @@ async function resumePublishedSampleSeed(options: {
     journalSlug,
     logLabel,
   } = options;
+  const { dataSource, submissionsService } = ctx;
 
   if (!existing.slug) {
     throw new Error(
@@ -130,32 +171,21 @@ async function resumePublishedSampleSeed(options: {
     );
   }
 
-  const resumeIssue = await placeSampleForPublication(
-    dataSource,
-    existing.id,
+  await publishSample({
+    ctx,
+    submission: existing,
+    editorReq,
+    copyeditorId: assignment.copyeditorId,
+    revisionFilename,
     journalSlug,
     press,
-  );
-  const finalFile = await dataSource
-    .getRepository(SubmissionFile)
-    .findOneByOrFail({
-      submissionId: existing.id,
-      kind: 'manuscript',
-      originalName: revisionFilename,
-    });
-  await submissionsService.publishSubmission(
-    existing.slug,
-    editorReq,
-    resumeIssue.id,
-    finalFile.id,
-  );
+  });
   console.log(`Resumed: ${existing.title} (${logLabel})`);
 }
 
-/** Full workflow: create → submit → accept → copyedit → publish (public catalog). */
+/** Walk the submission through copyediting, production, and publication. */
 async function seedPublishedSample(options: {
-  dataSource: DataSource;
-  submissionsService: SeedContext['submissionsService'];
+  ctx: SeedContext;
   author: User;
   authorReq: RequestUser;
   editorReq: RequestUser;
@@ -171,8 +201,7 @@ async function seedPublishedSample(options: {
 }): Promise<void> {
   const {
     press,
-    dataSource,
-    submissionsService,
+    ctx,
     author,
     authorReq,
     editorReq,
@@ -185,6 +214,7 @@ async function seedPublishedSample(options: {
     journalSlug,
     logLabel,
   } = options;
+  const { dataSource, submissionsService } = ctx;
 
   const pdfBytes = minimalPdf(title);
   const existing = await findSampleSubmission(dataSource, author.id, title);
@@ -193,8 +223,7 @@ async function seedPublishedSample(options: {
       return;
     }
     await resumePublishedSampleSeed({
-      dataSource,
-      submissionsService,
+      ctx,
       author,
       authorReq,
       revisionFilename,
@@ -255,26 +284,15 @@ async function seedPublishedSample(options: {
     ceAssignment.slug!,
     author.id,
   );
-  // Publishing requires an issue, so place the article first.
-  const issue = await placeSampleForPublication(
-    dataSource,
-    s.id,
+  await publishSample({
+    ctx,
+    submission: s,
+    editorReq,
+    copyeditorId: copyeditor.id,
+    revisionFilename,
     journalSlug,
     press,
-  );
-  const finalFile = await dataSource
-    .getRepository(SubmissionFile)
-    .findOneByOrFail({
-      submissionId: s.id,
-      kind: 'manuscript',
-      originalName: revisionFilename,
-    });
-  await submissionsService.publishSubmission(
-    s.slug!,
-    editorReq,
-    issue.id,
-    finalFile.id,
-  );
+  });
   console.log(`Seeded: ${title} (${logLabel})`);
 }
 
@@ -292,14 +310,7 @@ export async function seedPublishedSamples(options: {
     return;
   }
 
-  const {
-    ctx: { dataSource, submissionsService },
-    author,
-    authorReq,
-    copyeditor,
-    press,
-    editors,
-  } = options;
+  const { ctx, author, authorReq, copyeditor, press, editors } = options;
   const editorReq = editors.econj;
   const medjEditorReq = editors.medj;
 
@@ -309,8 +320,7 @@ export async function seedPublishedSamples(options: {
   const tPub3 = SAMPLE_PUBLISHED_MEDICAL_TITLE;
 
   await seedPublishedSample({
-    dataSource,
-    submissionsService,
+    ctx,
     author,
     authorReq,
     editorReq,
@@ -327,8 +337,7 @@ export async function seedPublishedSamples(options: {
   });
 
   await seedPublishedSample({
-    dataSource,
-    submissionsService,
+    ctx,
     author,
     authorReq,
     editorReq,
@@ -345,8 +354,7 @@ export async function seedPublishedSamples(options: {
   });
 
   await seedPublishedSample({
-    dataSource,
-    submissionsService,
+    ctx,
     author,
     authorReq,
     editorReq: medjEditorReq,

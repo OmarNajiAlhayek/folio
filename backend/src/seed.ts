@@ -17,6 +17,7 @@ import {
   SeedNotAllowedError,
 } from './seed-guard';
 import { SubmissionsService } from './submissions/submissions.service';
+import { ReviewDiscussionService } from './submissions/review-discussion.service';
 import { RbacService } from './rbac/rbac.service';
 import { UsersService } from './users/users.service';
 import {
@@ -69,6 +70,7 @@ async function run() {
     usersService,
     rbacService,
     submissionsService,
+    discussions: app.get(ReviewDiscussionService),
     aiClient,
   };
 
