@@ -2,6 +2,15 @@ import { expect, test } from '@playwright/test';
 import ar from '../messages/ar.json';
 import en from '../messages/en.json';
 
+const author = {
+  id: 'demo-author',
+  displayName: 'Demo author',
+  emailVerified: true,
+  profileComplete: true,
+  roles: ['author'],
+  permissions: ['submission.manage_own'],
+};
+
 for (const locale of ['en', 'ar'] as const) {
   const { UserGuide: guide } = locale === 'ar' ? ar : en;
 
@@ -53,14 +62,7 @@ test('author welcome can be dismissed and reopened while manuscript actions stay
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/stream')) return route.abort();
     const json = path.endsWith('/auth/me')
-      ? {
-          id: 'demo-author',
-          displayName: 'Demo author',
-          emailVerified: true,
-          profileComplete: true,
-          roles: ['author'],
-          permissions: ['submission.manage_own'],
-        }
+      ? author
       : path.endsWith('/author/next-actions')
         ? manuscripts
         : [];
@@ -139,4 +141,120 @@ test('author welcome can be dismissed and reopened while manuscript actions stay
     panel.getByRole('heading', { name: onboarding.welcome }),
   ).toHaveCount(0);
   await expect(panel.locator('li')).toHaveCount(4);
+});
+
+test('the guide reopens dismissed onboarding after sign-in', async ({
+  page,
+}) => {
+  await page.addInitScript((id) => {
+    localStorage.setItem(`folio:author-onboarding:${id}`, 'dismissed');
+  }, author.id);
+  let signedIn = false;
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/stream')) return route.abort();
+    if (path.endsWith('/auth/login')) {
+      signedIn = true;
+      return route.fulfill({ json: {} });
+    }
+    if (path.endsWith('/auth/me') || path.endsWith('/auth/refresh')) {
+      return route.fulfill(
+        signedIn
+          ? { json: author }
+          : {
+              status: 401,
+              json: { message: 'Unauthorized' },
+            },
+      );
+    }
+    return route.fulfill({ json: [] });
+  });
+
+  await page.goto('/ar/guide/start-submission');
+  await page.getByRole('link', { name: ar.UserGuide.reopen }).click();
+  await expect(page).toHaveURL(/\/ar\/login\?/);
+  expect(new URL(page.url()).searchParams.get('next')).toBe(
+    '/dashboard?authorOnboarding=1',
+  );
+  const password = page.locator('input[name=password]');
+  await expect(async () => {
+    await page.getByRole('button', { name: ar.Login.showPassword }).click({
+      timeout: 500,
+    });
+    await expect(password).toHaveAttribute('type', 'text', { timeout: 500 });
+  }).toPass({ timeout: 5000 });
+  await page.locator('input[name=email]').fill('author@example.com');
+  await password.fill('DemoPassword123!');
+  await page
+    .getByRole('button', { name: ar.Login.signIn, exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/ar\/dashboard\?authorOnboarding=1$/);
+  await expect(
+    page.getByRole('heading', { name: ar.AuthorOnboarding.welcome }),
+  ).toBeVisible();
+});
+
+test('the dashboard updates immediately after the author marks copyediting ready', async ({
+  page,
+}) => {
+  const submission = {
+    id: 'copyedit-paper',
+    slug: 'copyedit-paper',
+    authorId: author.id,
+    title: 'Paper in copyediting',
+    abstract: 'Example abstract for the author workflow.',
+    status: 'copyediting',
+    createdAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-02T10:00:00Z',
+    files: [],
+  };
+  let ready = false;
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/stream')) return route.abort();
+    if (
+      path.endsWith('/copyedit-assignments/copyedit-task/ready') &&
+      route.request().method() === 'POST'
+    ) {
+      ready = true;
+      return route.fulfill({ json: {} });
+    }
+    let json: unknown = [];
+    if (path.endsWith('/auth/me')) {
+      json = author;
+    } else if (path.endsWith('/author/next-actions')) {
+      json = [
+        {
+          ...submission,
+          awaitingCopyeditResponse: !ready,
+          readyForProduction: ready,
+        },
+      ];
+    } else if (path.endsWith(`/submissions/${submission.slug}`)) {
+      json = submission;
+    } else if (path.endsWith('/copyedit-notes')) {
+      json = [
+        {
+          id: 'copyedit-note',
+          assignmentId: 'copyedit-assignment',
+          assignmentSlug: 'copyedit-task',
+          assignmentStatus: ready ? 'ready_for_review' : 'awaiting_author',
+          noteForAuthor: 'Update the formatting.',
+          round: 1,
+        },
+      ];
+    }
+    return route.fulfill({ json });
+  });
+
+  await page.goto('/en/dashboard');
+  const panel = page.locator('#author-next-actions');
+  await panel.getByRole('link', { name: /Respond to copyediting/ }).click();
+  const markReady = page.getByRole('button', { name: en.Copyedit.markReady });
+  await markReady.click();
+  await expect(markReady).toHaveCount(0);
+  await page.goBack();
+  await expect(
+    panel.getByText(en.AuthorOnboarding.actions.productionReady),
+  ).toBeVisible();
 });

@@ -113,9 +113,12 @@ export function redirectToLogin(
       window.location.assign(`${prefix}/login`);
       return;
     }
-    window.location.assign(
-      `${prefix}${loginPathWithNext(pathnameWithoutLocale)}`,
-    );
+    const { pathname, search, hash } = window.location;
+    const next =
+      normalizePathname(pathname) === pathnameWithoutLocale
+        ? `${pathnameWithoutLocale}${search}${hash}`
+        : pathnameWithoutLocale;
+    window.location.assign(`${prefix}${loginPathWithNext(next)}`);
     return;
   }
   if (

@@ -117,6 +117,7 @@ import {
 } from '@/lib/review-manuscript-presentation';
 import {
   useInvalidateSubmissionDetail,
+  useInvalidateSubmissionsList,
   usePatchSubmission,
 } from '@/lib/queries/submissions';
 import { CopyeditSection } from '@/components/copyedit/CopyeditSection';
@@ -436,6 +437,7 @@ function SubmissionDetail() {
   const fileInputId = useId();
   const reviewMethodSelectId = useId();
   const invalidateDetail = useInvalidateSubmissionDetail();
+  const invalidateSubmissionsList = useInvalidateSubmissionsList();
   const patchSubmission = usePatchSubmission(slug);
   const { resolve: resolveApiError, codeMessages } = useApiErrorMessages();
   const tApi = useTranslations('ApiErrors');
@@ -837,6 +839,7 @@ function SubmissionDetail() {
       toast.success(t('submitSuccess'), { id: 'submission-submit-success' });
       setSubmitFieldErrors(new Set());
       setAuthorResponseToReviewers('');
+      void invalidateSubmissionsList();
       invalidateDetail(slug);
     } catch (err) {
       if (
