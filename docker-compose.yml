@@ -269,6 +269,7 @@ services:
       APP_BASE_URL: ${APP_BASE_URL:?set APP_BASE_URL in .env}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:?set FRONTEND_ORIGIN in .env}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+      ALLOW_LAN_HTTP: ${ALLOW_LAN_HTTP:-false}
       AUTH_RETURN_BEARER: ${AUTH_RETURN_BEARER:-false}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
       UPLOAD_DIR: /srv/folio/uploads
@@ -282,6 +283,7 @@ services:
       AI_SERVICE_GRPC_PORT: "5246"
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN}
       AI_SIMILARITY_ENABLED: ${AI_SIMILARITY_ENABLED:-false}
+      AI_EXACT_MATCH_ENABLED: ${AI_EXACT_MATCH_ENABLED:-false}
       AI_KEYWORDS_ENABLED: ${AI_KEYWORDS_ENABLED:-false}
       AI_REVIEWER_MATCHING_ENABLED: ${AI_REVIEWER_MATCHING_ENABLED:-false}
       AI_COPYEDIT_ENABLED: ${AI_COPYEDIT_ENABLED:-false}
@@ -333,8 +335,8 @@ services:
       API_PROXY_TARGET: http://backend:5243
       SENTRY_DSN: ${SENTRY_DSN:-}
     ports:
-      # Loopback only — terminate TLS in a reverse proxy on this host and point
-      # it here. Compose ships no terminator; see docker/.env.example.
+      # Defaults to loopback for a TLS proxy. For LAN HTTP tests, bind to the
+      # server's private IPv4 address as shown in docs/DEPLOYMENT.md.
       - "${FRONTEND_HTTP_PORT:-127.0.0.1:5240}:5240"
     depends_on:
       backend:

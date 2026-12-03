@@ -117,6 +117,33 @@ describe('AiJobsProcessor', () => {
   });
 
   describe('processCorpusSimilarity', () => {
+    it('completes a verbatim-only report without vector or web search', async () => {
+      aiClient.isSimilarityEnabled.mockReturnValue(false);
+      submissionsRepo.findOne.mockResolvedValue(makeSubmission({}));
+      aiClient.detectCorpusSimilarity.mockResolvedValue({
+        localMatches: [],
+        webMatches: [],
+        exactReport: {
+          totalTokens: 50,
+          matchedTokens: 0,
+          overallRatio: 0,
+          quotedTokens: 0,
+          referenceTokensSkipped: 0,
+          sources: [],
+        },
+      });
+
+      await processor.processCorpusSimilarity('job-1');
+
+      const saved = jobsRepo.save.mock.calls.at(-1)?.[0] as AiJob;
+      expect(saved.result).toMatchObject({
+        status: 'ok',
+        local: null,
+        web: null,
+        exact: { totalTokens: 50, sources: [] },
+      });
+    });
+
     it('excludes self-matches from sources', async () => {
       submissionsRepo.findOne.mockResolvedValue(
         makeSubmission({ status: SubmissionStatus.PUBLISHED }),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalConstructorContentJson } from '@folio/shared/compose/canonical-json';
 import { hashConstructorContent } from '@/lib/constructor-content-hash';
 
@@ -23,5 +23,16 @@ describe('hashConstructorContent', () => {
     const hash = await hashConstructorContent(content);
     expect(canonical).toBeTruthy();
     expect(hash).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('produces the same hash on LAN HTTP without SubtleCrypto', async () => {
+    const content = { defaultDir: 'ltr', sections: [] };
+    const expected = await hashConstructorContent(content);
+    vi.stubGlobal('crypto', {});
+    try {
+      await expect(hashConstructorContent(content)).resolves.toBe(expected);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import {
   apiErrorBundleFromTranslations,
   resolveApiErrorMessage,
@@ -26,12 +26,11 @@ function submissionCodeMessagesFromTranslations(
 export function useApiErrorMessages() {
   const t = useTranslations('ApiErrors');
   const tSubmission = useTranslations('SubmissionWorkflow');
+  const allowRawMessage = useLocale() === 'en';
   const messages = useMemo(() => apiErrorBundleFromTranslations(t), [t]);
   const codeMessages = useMemo(
     () => ({
       ...submissionCodeMessagesFromTranslations(tSubmission),
-      // Raised by role and journal-scope checks on many screens; the API's own
-      // English text would otherwise show in an Arabic interface.
       JOURNAL_OUT_OF_SCOPE: t('journalOutOfScope'),
       JOURNAL_TITLES_FORBIDDEN: t('journalTitlesForbidden'),
       JOURNAL_ISSNS_FORBIDDEN: t('journalIssnsForbidden'),
@@ -46,17 +45,36 @@ export function useApiErrorMessages() {
       SELF_ADMINISTRATION_FORBIDDEN: t('selfRoleElevation'),
       INVITATION_EXPIRED: t('invitationExpired'),
       INVITATION_MISSING_JOURNAL: t('invitationMissingJournal'),
+      REVIEW_INVITATION_NOT_ACCEPTED: t('reviewInvitationNotAccepted'),
+      REVIEW_DISCUSSION_STATUS_FORBIDDEN: t('reviewDiscussionStatusForbidden'),
+      REVIEW_DISCUSSION_LEAVE_FORBIDDEN: t('reviewDiscussionLeaveForbidden'),
+      REVIEW_DISCUSSION_REORDER_FORBIDDEN: t(
+        'reviewDiscussionReorderForbidden',
+      ),
+      SYSTEM_MANAGER_REQUIRED: t('systemManagerRequired'),
+      EMAIL_NOT_VERIFIED: t('emailNotVerified'),
+      INVALID_RESET_TOKEN: t('invalidResetToken'),
+      INVALID_OTP: t('invalidOtp'),
+      OTP_EXPIRED: t('otpExpired'),
+      OTP_MAX_ATTEMPTS: t('otpMaxAttempts'),
+      FILE_TOO_LARGE: t('fileTooLarge'),
     }),
     [tSubmission, t],
   );
 
   const resolve = useCallback(
     (err: unknown, fallback: string) =>
-      resolveApiErrorMessage(err, fallback, messages, codeMessages),
-    [messages, codeMessages],
+      resolveApiErrorMessage(
+        err,
+        fallback,
+        messages,
+        codeMessages,
+        allowRawMessage,
+      ),
+    [messages, codeMessages, allowRawMessage],
   );
 
-  return { messages, resolve, codeMessages };
+  return { messages, resolve, codeMessages, allowRawMessage };
 }
 
 export type { ApiErrorMessageBundle };

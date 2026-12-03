@@ -1,9 +1,20 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
+import { useSearchParams } from 'next/navigation';
 import { apiJson, apiUrl } from '@/lib/api';
+import { browserUuid } from '@/lib/browser-uuid';
 import { useToastApiError } from '@/lib/use-toast-api-error';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
@@ -16,6 +27,7 @@ type Participant = {
   role?: 'editor' | 'author' | 'reviewer' | 'assistant';
   isSelf: boolean;
   assignmentReviewer: boolean;
+  incompatibleParticipantIds?: string[];
 };
 type Message = {
   id: string;
@@ -33,6 +45,7 @@ type Discussion = {
   participants: Participant[];
   messages: Message[];
   canReply: boolean;
+  replyReopensDiscussion?: boolean;
   canClose: boolean;
   canLeave: boolean;
 };
@@ -41,6 +54,55 @@ const FIELD =
   'block w-full rounded-md border border-ink/15 bg-paper px-3 py-2 text-sm text-ink';
 const FILE_LIMIT = 5 * 1024 * 1024;
 const FILE_TYPES = '.pdf,.docx,.xlsx,.csv,.zip,.png,.jpg,.jpeg,.gif,.webp';
+
+type DiscussionDraft = {
+  subject: string;
+  body: string;
+  selected: string[];
+  files: File[];
+  requestId: string | null;
+  busy: boolean;
+};
+
+const EMPTY_DRAFT: DiscussionDraft = {
+  subject: '',
+  body: '',
+  selected: [],
+  files: [],
+  requestId: null,
+  busy: false,
+};
+
+const DiscussionDraftsContext = createContext<{
+  drafts: Record<string, DiscussionDraft>;
+  update: (key: string, patch: Partial<DiscussionDraft> | null) => void;
+} | null>(null);
+
+export function DiscussionDraftProvider({ children }: { children: ReactNode }) {
+  const [drafts, setDrafts] = useState<Record<string, DiscussionDraft>>({});
+  return (
+    <DiscussionDraftsContext.Provider
+      value={{
+        drafts,
+        update: (key, patch) => {
+          setDrafts((current) => {
+            if (patch) {
+              return {
+                ...current,
+                [key]: { ...(current[key] ?? EMPTY_DRAFT), ...patch },
+              };
+            }
+            const next = { ...current };
+            delete next[key];
+            return next;
+          });
+        },
+      }}
+    >
+      {children}
+    </DiscussionDraftsContext.Provider>
+  );
+}
 
 function requestedDiscussion() {
   return window.location.hash.match(/^#discussion-([a-f0-9-]+)$/i)?.[1];
@@ -51,6 +113,7 @@ function DiscussionForm({
   stage,
   expectedRound,
   discussionId,
+  closedReplyHint,
   onSaved,
   onCancel,
 }: {
@@ -58,20 +121,19 @@ function DiscussionForm({
   stage: Stage;
   expectedRound?: number;
   discussionId?: string;
+  closedReplyHint?: string;
   onSaved: (id: string) => void;
   onCancel?: () => void;
 }) {
   const t = useTranslations('Discussions');
   const showError = useToastApiError();
   const reply = discussionId !== undefined;
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
-  const [selected, setSelected] = useState<string[] | null>(null);
-  const [files, setFiles] = useState<File[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [fileError, setFileError] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const requestId = useRef<string | null>(null);
+  const drafts = useContext(DiscussionDraftsContext);
+  if (!drafts) throw new Error('Discussion forms require a draft provider');
+  const draftKey = discussionId ?? `${base}:${stage}:${expectedRound ?? ''}`;
+  const { subject, body, selected, files, requestId, busy } =
+    drafts.drafts[draftKey] ?? EMPTY_DRAFT;
+  const formId = useId();
   const candidatePath = `${base}/candidates?stage=${stage}`;
   const candidates = useQuery({
     queryKey: ['discussionCandidates', candidatePath],
@@ -79,24 +141,42 @@ function DiscussionForm({
     enabled: !reply,
   });
   const members = candidates.data ?? [];
-  const participantIds =
-    selected ??
-    members.filter((p) => p.isSelf || p.assignmentReviewer).map(({ id }) => id);
+  const participantIds = members
+    .filter((p) => p.isSelf || p.assignmentReviewer || selected.includes(p.id))
+    .map(({ id }) => id);
+  const conflicts = (p: Participant) =>
+    p.incompatibleParticipantIds?.some((id) => participantIds.includes(id)) ??
+    false;
+  const incompatibleSelection = members.some(
+    (p) => participantIds.includes(p.id) && conflicts(p),
+  );
+  const recipients = members.filter(
+    (p) => !p.isSelf && participantIds.includes(p.id),
+  );
+  const fileError =
+    files.length > 5 || files.some((file) => file.size > FILE_LIMIT);
   const canSend =
     !busy &&
     !fileError &&
     !!body.trim() &&
     (reply ||
-      (!!subject.trim() && candidates.isSuccess && participantIds.length >= 2));
+      (!!subject.trim() &&
+        candidates.isSuccess &&
+        recipients.length > 0 &&
+        !incompatibleSelection));
+
+  function edit(patch: Partial<DiscussionDraft>) {
+    drafts.update(draftKey, { ...patch, requestId: null });
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSend) return;
-    setBusy(true);
-    requestId.current ??= crypto.randomUUID();
+    const idempotencyKey = requestId ?? browserUuid();
+    drafts.update(draftKey, { busy: true, requestId: idempotencyKey });
     const data = new FormData();
     data.set('body', body.trim());
-    data.set('requestId', requestId.current);
+    data.set('requestId', idempotencyKey);
     if (!reply) {
       data.set('subject', subject.trim());
       data.set('stage', stage);
@@ -112,15 +192,11 @@ function DiscussionForm({
         method: 'POST',
         body: data,
       });
-      setBody('');
-      setFiles([]);
-      requestId.current = null;
-      if (fileInput.current) fileInput.current.value = '';
+      drafts.update(draftKey, null);
       onSaved(discussionId ?? saved.id);
     } catch (error) {
+      drafts.update(draftKey, { busy: false });
       showError(error, t('saveError'), { id: 'workflow-discussion-save' });
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -139,13 +215,14 @@ function DiscussionForm({
               maxLength={500}
               required
               disabled={busy}
-              onChange={(event) => {
-                setSubject(event.target.value);
-                requestId.current = null;
-              }}
+              onChange={(event) => edit({ subject: event.target.value })}
             />
           </label>
-          <fieldset disabled={busy} className="space-y-2 text-sm">
+          <fieldset
+            disabled={busy}
+            className="space-y-2 text-sm"
+            aria-describedby={`${formId}-visibility`}
+          >
             <legend className="font-medium">{t('participants')}</legend>
             {candidates.isPending && <Spinner className="size-4" />}
             {candidates.isError && (
@@ -162,28 +239,51 @@ function DiscussionForm({
                 <p>{t('noCandidates')}</p>
               )}
             <div className="max-h-44 space-y-1 overflow-y-auto">
-              {members.map((p) => (
-                <label key={p.id} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={participantIds.includes(p.id)}
-                    disabled={p.isSelf || p.assignmentReviewer}
-                    onChange={(event) => {
-                      setSelected(
-                        event.target.checked
-                          ? [...participantIds, p.id]
-                          : participantIds.filter((id) => id !== p.id),
-                      );
-                      requestId.current = null;
-                    }}
-                  />
-                  <span>
-                    {p.displayName}
-                    {p.role ? ` · ${t(p.role)}` : ''}
-                  </span>
-                </label>
-              ))}
+              {members.map((p) => {
+                const checked = participantIds.includes(p.id);
+                const conflict = conflicts(p);
+                return (
+                  <div key={p.id}>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={
+                          p.isSelf ||
+                          p.assignmentReviewer ||
+                          (!checked && conflict)
+                        }
+                        aria-describedby={
+                          conflict ? `${formId}-${p.id}-conflict` : undefined
+                        }
+                        onChange={(event) =>
+                          edit({
+                            selected: event.target.checked
+                              ? [...selected, p.id]
+                              : selected.filter((id) => id !== p.id),
+                          })
+                        }
+                      />
+                      <span>
+                        <bdi>{p.displayName}</bdi>
+                        {p.role ? ` · ${t(p.role)}` : ''}
+                      </span>
+                    </label>
+                    {conflict && (
+                      <p
+                        id={`${formId}-${p.id}-conflict`}
+                        className="ms-6 text-xs text-ink/75"
+                      >
+                        {t('anonymousSelectionConflict')}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
+            <p id={`${formId}-visibility`} className="text-ink/75">
+              {t('editorialVisibility')}
+            </p>
           </fieldset>
         </>
       )}
@@ -196,38 +296,90 @@ function DiscussionForm({
           maxLength={50_000}
           required
           disabled={busy}
-          onChange={(event) => {
-            setBody(event.target.value);
-            requestId.current = null;
-          }}
+          dir="auto"
+          onChange={(event) => edit({ body: event.target.value })}
         />
       </label>
       <label className="block space-y-1 text-sm">
         <span>{t('attachments')}</span>
         <input
-          ref={fileInput}
           className={FIELD}
           type="file"
           accept={FILE_TYPES}
           multiple
           disabled={busy}
+          aria-describedby={`${formId}-file-limit`}
           onChange={(event) => {
-            const next = Array.from(event.target.files ?? []);
-            setFileError(
-              next.length > 5 || next.some((file) => file.size > FILE_LIMIT),
-            );
-            setFiles(next);
-            requestId.current = null;
+            edit({
+              files: [...files, ...Array.from(event.target.files ?? [])],
+            });
+            event.target.value = '';
           }}
         />
       </label>
-      {fileError && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-          {t('fileLimit')}
+      <p
+        id={`${formId}-file-limit`}
+        role={fileError ? 'alert' : undefined}
+        className={
+          fileError
+            ? 'text-sm text-red-700 dark:text-red-400'
+            : 'text-sm text-ink/75'
+        }
+      >
+        {t('fileLimit')}
+      </p>
+      {files.length > 0 && (
+        <ul className="space-y-1 text-sm">
+          {files.map((file, index) => (
+            <li
+              key={`${index}-${file.name}`}
+              className="flex flex-wrap items-baseline gap-2"
+            >
+              <bdi className="break-all">{file.name}</bdi>
+              <button
+                type="button"
+                className="text-accent underline"
+                disabled={busy}
+                aria-label={t('removeAttachment', { name: file.name })}
+                onClick={() =>
+                  edit({ files: files.filter((_, i) => i !== index) })
+                }
+              >
+                {t('removeFile')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!reply && candidates.isSuccess && (
+        <div className="text-sm" aria-live="polite">
+          <p className="font-medium">{t('notificationRecipients')}</p>
+          {recipients.length > 0 ? (
+            <ul className="flex flex-wrap gap-x-3 gap-y-1">
+              {recipients.map((p) => (
+                <li key={p.id}>
+                  <bdi>{p.displayName}</bdi>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{t('selectRecipient')}</p>
+          )}
+        </div>
+      )}
+      {closedReplyHint && (
+        <p id={`${formId}-closed`} className="text-sm">
+          {closedReplyHint}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" loading={busy} disabled={!canSend}>
+        <Button
+          type="submit"
+          size="sm"
+          loading={busy}
+          disabled={!canSend}
+          aria-describedby={closedReplyHint ? `${formId}-closed` : undefined}
+        >
           {t(reply ? 'send' : 'save')}
         </Button>
         {onCancel && (
@@ -241,6 +393,17 @@ function DiscussionForm({
             {t('cancel')}
           </Button>
         )}
+        {(subject || body || selected.length > 0 || files.length > 0) && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => drafts.update(draftKey, null)}
+          >
+            {t('discardDraft')}
+          </Button>
+        )}
       </div>
     </form>
   );
@@ -252,18 +415,23 @@ export function DiscussionPanel({
   allowOrder = false,
   round,
   allowCreate = true,
+  followLinks = true,
 }: {
   base: string;
   stage: Stage;
   allowOrder?: boolean;
   round?: number;
   allowCreate?: boolean;
+  followLinks?: boolean;
 }) {
   const t = useTranslations('Discussions');
   const locale = useLocale();
   const client = useQueryClient();
   const showError = useToastApiError();
+  const searchParams = useSearchParams();
   const [openId, setOpenId] = useState<string>();
+  const [linkedId, setLinkedId] = useState<string>();
+  const linkedHeading = useRef<HTMLHeadingElement>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [leaveId, setLeaveId] = useState<string>();
@@ -277,40 +445,57 @@ export function DiscussionPanel({
       ? allRows
       : allRows.filter((thread) => thread.round === round);
   const current = rows.find((thread) => thread.id === openId);
-  const linkedThread = allRows.find((thread) => thread.id === openId);
+  const linkedThread = allRows.find((thread) => thread.id === linkedId);
+  const linkedStage = searchParams.get('discussionStage');
+  const followsThisLink =
+    followLinks && (!linkedStage || linkedStage === stage);
 
   useEffect(() => {
     function openFromHash() {
-      const id = requestedDiscussion();
-      if (id) setOpenId(id);
+      const id = followsThisLink ? requestedDiscussion() : undefined;
+      setLinkedId(id);
+      if (id) {
+        setOpenId(id);
+        setCreating(false);
+      }
     }
     openFromHash();
     window.addEventListener('hashchange', openFromHash);
     return () => window.removeEventListener('hashchange', openFromHash);
-  }, []);
+  }, [followsThisLink]);
 
+  const linkedHeadingId =
+    linkedId && current?.id === linkedId ? linkedId : undefined;
   useEffect(() => {
-    if (current && current.id === requestedDiscussion()) {
-      document
-        .getElementById(`discussion-${current.id}`)
-        ?.scrollIntoView({ block: 'center' });
+    if (linkedHeadingId) {
+      linkedHeading.current?.focus({ preventScroll: true });
+      linkedHeading.current?.scrollIntoView({ block: 'center' });
     }
-  }, [current]);
+  }, [linkedHeadingId]);
 
   useEffect(() => {
     if (
       round === undefined ||
       !linkedThread ||
       linkedThread.round === null ||
-      linkedThread.round === round ||
-      linkedThread.id !== requestedDiscussion()
+      linkedThread.round === round
     )
       return;
     const url = new URL(window.location.href);
-    if (url.searchParams.has('reviewRound')) return;
     url.searchParams.set('reviewRound', String(linkedThread.round + 1));
     window.history.replaceState(null, '', url);
   }, [linkedThread, round]);
+
+  function selectDiscussion(id: string) {
+    if (linkedId) {
+      const url = new URL(window.location.href);
+      url.hash = '';
+      window.history.replaceState(null, '', url);
+      setLinkedId(undefined);
+    }
+    setCreating(false);
+    setOpenId(id === openId ? undefined : id);
+  }
 
   function date(value: string) {
     return new Date(value).toLocaleString(locale, {
@@ -381,6 +566,18 @@ export function DiscussionPanel({
       {list.isSuccess && rows.length === 0 && !creating && (
         <p className="text-sm text-ink/60">{t('empty')}</p>
       )}
+      {followsThisLink &&
+        linkedStage &&
+        linkedId &&
+        list.isSuccess &&
+        !linkedThread && (
+          <p
+            role="status"
+            className="rounded-md border border-ink/15 p-3 text-sm"
+          >
+            {t('linkedDiscussionUnavailable')}
+          </p>
+        )}
       {rows.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-start text-sm">
@@ -415,12 +612,7 @@ export function DiscussionPanel({
                         type="button"
                         className="text-start font-semibold text-accent hover:underline"
                         aria-expanded={thread.id === openId}
-                        onClick={() => {
-                          setCreating(false);
-                          setOpenId(
-                            thread.id === openId ? undefined : thread.id,
-                          );
-                        }}
+                        onClick={() => selectDiscussion(thread.id)}
                       >
                         {thread.subject || t('untitled')}
                       </button>
@@ -484,13 +676,18 @@ export function DiscussionPanel({
       )}
       {current && !creating && (
         <article
-          id={`discussion-${current.id}`}
+          id={followLinks ? `discussion-${current.id}` : undefined}
           className="space-y-4 rounded-lg border border-ink/15 p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="font-semibold">
-              {current.subject || t('untitled')}
-            </h4>
+            <div>
+              <h4 ref={linkedHeading} tabIndex={-1} className="font-semibold">
+                {current.subject || t('untitled')}
+              </h4>
+              <p className="text-sm text-ink/75">
+                {t(current.closed ? 'closed' : 'open')}
+              </p>
+            </div>
             <div className="flex flex-wrap gap-2">
               {current.canClose && (
                 <Button
@@ -542,7 +739,7 @@ export function DiscussionPanel({
                     {date(message.createdAt)}
                   </time>
                 </div>
-                <p className="whitespace-pre-wrap break-words">
+                <p dir="auto" className="whitespace-pre-wrap break-words">
                   {message.body}
                 </p>
                 {message.attachments.length > 0 && (
@@ -555,7 +752,7 @@ export function DiscussionPanel({
                             `${base}/${current.id}/attachments/${file.id}`,
                           )}
                         >
-                          {file.originalName}
+                          <bdi className="break-all">{file.originalName}</bdi>
                         </a>
                       </li>
                     ))}
@@ -570,7 +767,16 @@ export function DiscussionPanel({
               base={base}
               stage={stage}
               discussionId={current.id}
-              onSaved={refresh}
+              closedReplyHint={
+                current.closed && current.replyReopensDiscussion !== undefined
+                  ? t(
+                      current.replyReopensDiscussion
+                        ? 'replyReopens'
+                        : 'replyKeepsClosed',
+                    )
+                  : undefined
+              }
+              onSaved={() => refresh()}
             />
           )}
         </article>
@@ -594,6 +800,69 @@ export function DiscussionPanel({
   );
 }
 
+function useDiscussionStages(submissionSlug: string) {
+  const base = `/submissions/${encodeURIComponent(submissionSlug)}/discussions`;
+  const stages = useQuery({
+    queryKey: ['discussionStages', base],
+    queryFn: () => apiJson<Stage[]>(`${base}/stages`),
+  });
+  return { base, stages };
+}
+
+export function DiscussionNavigation({
+  submissionSlug,
+  includeReview,
+}: {
+  submissionSlug: string;
+  includeReview: boolean;
+}) {
+  const t = useTranslations('Discussions');
+  const searchParams = useSearchParams();
+  const { stages } = useDiscussionStages(submissionSlug);
+  const available =
+    stages.data?.filter((stage) => stage !== 'review' || includeReview) ?? [];
+  if (!available.length) return null;
+  return (
+    <nav
+      aria-label={t('title')}
+      className="my-4 flex flex-wrap items-baseline gap-x-4 gap-y-2 text-sm"
+    >
+      <span className="font-semibold">{t('title')}</span>
+      {available.map((stage) => {
+        const anchor =
+          stage === 'review' ? 'review-discussions' : 'workflow-discussions';
+        const params = new URLSearchParams(searchParams.toString());
+        params.set('discussionStage', stage);
+        const href = `?${params.toString()}#${anchor}`;
+        return (
+          <a
+            key={stage}
+            href={href}
+            className="text-accent underline underline-offset-2"
+            onClick={(event) => {
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              window.history.pushState(null, '', href);
+              window.dispatchEvent(new HashChangeEvent('hashchange'));
+              const target = document.getElementById(anchor);
+              target?.focus({ preventScroll: true });
+              target?.scrollIntoView();
+            }}
+          >
+            {t(stage)}
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function WorkflowDiscussions({
   submissionSlug,
   allowOrder,
@@ -602,40 +871,21 @@ export function WorkflowDiscussions({
   allowOrder: boolean;
 }) {
   const t = useTranslations('Discussions');
-  const base = `/submissions/${encodeURIComponent(submissionSlug)}/discussions`;
-  const [selected, setSelected] = useState<Stage>();
-  const stages = useQuery({
-    queryKey: ['discussionStages', base],
-    queryFn: () => apiJson<Stage[]>(`${base}/stages`),
-  });
-
-  useEffect(() => {
-    function selectFromUrl() {
-      const stage = new URLSearchParams(window.location.search).get(
-        'discussionStage',
-      );
-      if (
-        stage === 'submission' ||
-        stage === 'review' ||
-        stage === 'copyediting' ||
-        stage === 'production'
-      )
-        setSelected(stage);
-    }
-    selectFromUrl();
-    window.addEventListener('hashchange', selectFromUrl);
-    return () => window.removeEventListener('hashchange', selectFromUrl);
-  }, []);
+  const searchParams = useSearchParams();
+  const { base, stages } = useDiscussionStages(submissionSlug);
+  const selected = searchParams.get('discussionStage');
 
   const available: Stage[] =
     stages.data?.filter((item) => item !== 'review') ?? [];
   const stage =
-    selected && available.includes(selected) ? selected : available.at(-1);
+    available.find((option) => option === selected) ?? available.at(-1);
   if (!stage && stages.isSuccess) return null;
   return (
     <section
+      id="workflow-discussions"
+      tabIndex={-1}
       aria-label={t('title')}
-      className="mt-8 space-y-4 rounded-xl border border-ink/10 bg-paper/50 p-5 shadow-sm"
+      className="mt-8 scroll-mt-24 space-y-4 rounded-xl border border-ink/10 bg-paper/50 p-5 shadow-sm"
     >
       <h2 className="text-lg font-semibold">{t('title')}</h2>
       {stages.isPending && <Spinner className="size-5" />}
@@ -657,7 +907,13 @@ export function WorkflowDiscussions({
               size="sm"
               variant={stage === item ? 'primary' : 'secondary'}
               aria-pressed={stage === item}
-              onClick={() => setSelected(item)}
+              onClick={() => {
+                if (item === stage) return;
+                const url = new URL(window.location.href);
+                url.searchParams.set('discussionStage', item);
+                if (requestedDiscussion()) url.hash = '';
+                window.history.pushState(null, '', url);
+              }}
             >
               {t(item)}
             </Button>
@@ -687,14 +943,21 @@ export function ReviewRoundDiscussions({
   allowCreate: boolean;
   allowOrder: boolean;
 }) {
-  const base = `/submissions/${encodeURIComponent(submissionSlug)}/discussions`;
-  const stages = useQuery({
-    queryKey: ['discussionStages', base],
-    queryFn: () => apiJson<Stage[]>(`${base}/stages`),
-  });
-  if (!stages.data?.includes('review')) return null;
+  const t = useTranslations('Discussions');
+  const searchParams = useSearchParams();
+  const { base, stages } = useDiscussionStages(submissionSlug);
+  const linkedStage = searchParams.get('discussionStage') === 'review';
+  if (!stages.data?.includes('review')) {
+    return stages.isSuccess && linkedStage ? (
+      <p role="status">{t('linkedDiscussionUnavailable')}</p>
+    ) : null;
+  }
   return (
-    <section className="rounded-xl border border-ink/10 p-4">
+    <section
+      id="review-discussions"
+      tabIndex={-1}
+      className="scroll-mt-24 rounded-xl border border-ink/10 p-4"
+    >
       <DiscussionPanel
         base={base}
         stage="review"

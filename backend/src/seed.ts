@@ -32,6 +32,7 @@ import {
   seedSubmissionSections,
 } from './seed/sections';
 import type { SeedContext } from './seed/context';
+import { seedCatalogFixtures } from './seed/catalog-fixtures';
 import { seedPerfFixtures } from './seed/perf-fixtures';
 import { seedPublishedSamples } from './seed/published-samples';
 import { resetAllDevData, resetSampleSubmissions } from './seed/reset';
@@ -58,6 +59,41 @@ async function run() {
     logger: ['error', 'warn', 'log'],
   });
   const dataSource = app.get(DataSource);
+  // A separate session holds the lock while services use the application pool.
+  const seedLock = new DataSource({
+    ...dataSource.options,
+    entities: [],
+    subscribers: [],
+    migrations: [],
+    migrationsRun: false,
+    synchronize: false,
+    extra: { ...(dataSource.options.extra as Record<string, unknown>), max: 1 },
+  });
+  const lockSession = seedLock.createQueryRunner();
+  try {
+    await seedLock.initialize();
+    const [{ acquired }] = (await lockSession.query(
+      'SELECT pg_try_advisory_lock(hashtext($1)) AS acquired',
+      ['folio:development-seed'],
+    )) as [{ acquired: boolean }];
+    if (!acquired)
+      throw new Error('A Folio seed is already running for this database');
+    await runSeed(app, dataSource, resetAll, resetSample);
+  } finally {
+    if (seedLock.isInitialized) {
+      await lockSession.release();
+      await seedLock.destroy();
+    }
+    await app.close();
+  }
+}
+
+async function runSeed(
+  app: Awaited<ReturnType<typeof NestFactory.createApplicationContext>>,
+  dataSource: DataSource,
+  resetAll: boolean,
+  resetSample: boolean,
+) {
   await ensurePublicationSearchSchema(dataSource);
   console.log('Publication catalog search schema ready (FTS + pg_trgm).');
 
@@ -121,6 +157,9 @@ async function run() {
     press.publishedIssueByJournalId,
   );
   await seedSubmissionSections(dataSource);
+  if (process.env.SEED_PERF_FIXTURES !== '1') {
+    await seedCatalogFixtures(ctx, press, journalStaff);
+  }
 
   if (
     process.env.SEED_PERF_FIXTURES !== '1' &&
@@ -147,8 +186,6 @@ async function run() {
       '  SEED_PERF_FIXTURES=1   — perf/fixtures.json written (npm run seed:perf)',
     );
   }
-
-  await app.close();
 }
 
 run().catch((e) => {

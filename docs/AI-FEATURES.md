@@ -198,9 +198,13 @@ Show editors and **assigned reviewers** where the **current manuscript text** ov
 | Stage | Backend flag | ai-service flag | Method |
 |-------|--------------|-----------------|--------|
 | Local corpus | `AI_SIMILARITY_ENABLED` | `SIMILARITY_ENABLED` | pgvector chunk search (threshold **0.85**, 0–1 scale) |
+| Verbatim overlap | `AI_EXACT_MATCH_ENABLED` | `EXACT_MATCH_ENABLED` + indexed corpus | Fingerprint lookup with matched passages and source links |
 | Web search | `AI_WEB_SIMILARITY_ENABLED` | `WEB_SIMILARITY_ENABLED` + CSE keys | Google CSE → fetch paragraphs → Farasa clean → AraBERT cosine (threshold **70**, 0–100 scale) |
 
-`isCorpusSimilarityEnabled()` is true when **either** stage is on. Stages run in order inside one gRPC `DetectCorpusSimilarity` call. Partial failure returns results from the stage that succeeded plus an `error` on the failed stage.
+`isCorpusSimilarityEnabled()` is true when any stage is enabled. The stages share
+one gRPC `DetectCorpusSimilarity` call, and each stage can report its own error.
+The [development demo](../backend/README.md#demonstrate-plagiarism-checking)
+uses verbatim overlap with the seeded publications.
 
 Published articles are indexed with **full constructor body** (`buildSubmissionCorpusPlainText`) so local stage compares body-to-body. Re-index after indexing changes: `npm run seed:reset` in `backend/`.
 

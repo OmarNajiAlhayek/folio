@@ -149,6 +149,11 @@ export function printSeedSummary(options: {
   console.log(
     `Corpus similarity: editor/reviewer on ${tQueue} or ${tReview} (AI_SIMILARITY_ENABLED; overlaps ${tPub})`,
   );
+  if (process.env.SEED_PERF_FIXTURES !== '1') {
+    console.log(
+      'Verbatim report demo: index the published catalog fixtures with services/ai-service/scripts/index_demo_corpus.py. See backend/README.md for the flags and example manuscripts.',
+    );
+  }
   console.log(
     `Suggested reviewers: editor on ${tQueue} or ${tReview} (AI_REVIEWER_MATCHING_ENABLED)`,
   );
@@ -166,6 +171,6 @@ export function printSeedSummary(options: {
     '  SEED_RESET_ALL=1       — truncate all users/submissions/uploads, then re-seed (npm run seed:fresh)',
   );
   console.log(
-    '  SEED_RESET_SAMPLE=1    — remove only [Demo] / [SAMPLE] / [DEMO] submissions, then re-seed (npm run seed:reset)',
+    '  SEED_RESET_SAMPLE=1    — remove demo submissions, including [Demo catalog], then re-seed (npm run seed:reset)',
   );
 }

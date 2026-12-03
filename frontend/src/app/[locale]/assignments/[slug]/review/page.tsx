@@ -3,7 +3,7 @@
 import { GuideLink } from '@/components/guide-link';
 import { CircleX, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { Link, usePathname, useRouter } from '@/i18n/navigation';
 import { useParams } from 'next/navigation';
 import { apiBlob, apiJson, apiUpload, ApiError } from '@/lib/api';
@@ -18,7 +18,10 @@ import { PAGE_SHELL } from '@/lib/page-shell';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { DiscussionPanel } from '@/components/WorkflowDiscussions';
+import {
+  DiscussionDraftProvider,
+  DiscussionPanel,
+} from '@/components/WorkflowDiscussions';
 import { Button } from '@/components/ui/button';
 import {
   createReviewSchema,
@@ -54,6 +57,7 @@ type AssignmentRow = {
   status: string;
   /** Review round this invitation belongs to (0 = first round). */
   round?: number;
+  discussionCanCreate?: boolean;
   assignedAt?: string;
   responseDueAt?: string | null;
   reviewDueAt?: string | null;
@@ -134,6 +138,17 @@ function ReviewSkeleton() {
 }
 
 export default function ReviewFormPage() {
+  const { slug } = useParams<{ slug: string }>();
+  return (
+    <Suspense fallback={<ReviewSkeleton />}>
+      <DiscussionDraftProvider key={slug}>
+        <ReviewForm />
+      </DiscussionDraftProvider>
+    </Suspense>
+  );
+}
+
+function ReviewForm() {
   const t = useTranslations('AssignmentsReview');
   const locale = useLocale();
   const tv = useTranslations('Validation');
@@ -436,6 +451,8 @@ export default function ReviewFormPage() {
       <DiscussionPanel
         base={`/assignments/${encodeURIComponent(slug)}/discussions`}
         stage="review"
+        round={assignment?.round}
+        allowCreate={assignment?.discussionCanCreate !== false}
       />
     </section>
   );

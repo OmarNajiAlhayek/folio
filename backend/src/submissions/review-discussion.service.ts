@@ -115,7 +115,10 @@ export class ReviewDiscussionService {
         submission.authorId === actor.sub ||
         !ACTIVE_REVIEW.includes(assignment.status)
       ) {
-        throw new ForbiddenException('Review invitation must be accepted');
+        throw new ForbiddenException({
+          message: 'Review invitation must be accepted',
+          code: 'REVIEW_INVITATION_NOT_ACCEPTED',
+        });
       }
       return { submission, actor, assignment, editor: false };
     }
@@ -292,6 +295,10 @@ export class ReviewDiscussionService {
     return this.sortedMessages(thread)[0];
   }
 
+  private replyReopensDiscussion(thread: ReviewDiscussion, actorId: string) {
+    return thread.closed && this.opening(thread)?.authorId !== actorId;
+  }
+
   private sortedMessages(thread: ReviewDiscussion) {
     return [...thread.messages].sort(
       (a, b) =>
@@ -341,6 +348,10 @@ export class ReviewDiscussionService {
       createdAt: thread.createdAt,
       participants,
       canReply: true,
+      replyReopensDiscussion: this.replyReopensDiscussion(
+        thread,
+        context.actor.sub,
+      ),
       canClose:
         context.editor || context.roles.get(context.actor.sub) === 'assistant',
       canLeave: this.canLeave(context) && ids.includes(context.actor.sub),
@@ -451,7 +462,25 @@ export class ReviewDiscussionService {
         context.submission.reviewMethod,
       );
     });
-    return this.identities(ids, context);
+    const candidates = await this.identities(ids, context);
+    if (
+      stage !== DiscussionStage.REVIEW ||
+      scope.submission.reviewMethod === SubmissionReviewMethod.OPEN
+    ) {
+      return candidates;
+    }
+    return candidates.map((candidate) => ({
+      ...candidate,
+      incompatibleParticipantIds: candidates
+        .filter(
+          (other) =>
+            other.id !== candidate.id &&
+            !this.audienceAllowed(context, [
+              ...new Set([scope.actor.sub, candidate.id, other.id]),
+            ]),
+        )
+        .map(({ id }) => id),
+    }));
   }
 
   private validateDraft(draft: DiscussionDraft) {
@@ -645,7 +674,14 @@ export class ReviewDiscussionService {
           }
         }
         if (stage === DiscussionStage.REVIEW) {
-          assertExpectedReviewRound(draft.expectedRound, context.round ?? 0);
+          assertExpectedReviewRound(
+            scope.assignment?.round,
+            submission.revisionRound,
+          );
+          assertExpectedReviewRound(
+            draft.expectedRound,
+            submission.revisionRound,
+          );
         }
         let requested = draft.participantIds ?? [];
         if (!draft.participantIds && scope.assignment) {
@@ -783,10 +819,7 @@ export class ReviewDiscussionService {
           });
         }
         const message = await this.addEntry(em, thread, scope.actor.sub, entry);
-        if (
-          thread.closed &&
-          this.opening(thread)?.authorId !== scope.actor.sub
-        ) {
+        if (this.replyReopensDiscussion(thread, scope.actor.sub)) {
           await em
             .getRepository(ReviewDiscussion)
             .update(id, { closed: false });
@@ -842,7 +875,10 @@ export class ReviewDiscussionService {
         !context.editor &&
         context.roles.get(scope.actor.sub) !== 'assistant'
       ) {
-        throw new ForbiddenException('Discussion status cannot be changed');
+        throw new ForbiddenException({
+          message: 'Discussion status cannot be changed',
+          code: 'REVIEW_DISCUSSION_STATUS_FORBIDDEN',
+        });
       }
       await em.getRepository(ReviewDiscussion).update(id, { closed });
     });
@@ -852,7 +888,10 @@ export class ReviewDiscussionService {
     await this.discussionsRepo.manager.transaction(async (em) => {
       const { context } = await this.loadThread(scope, id, em, true);
       if (!this.canLeave(context))
-        throw new ForbiddenException('Discussion cannot be left');
+        throw new ForbiddenException({
+          message: 'Discussion cannot be left',
+          code: 'REVIEW_DISCUSSION_LEAVE_FORBIDDEN',
+        });
       await em
         .getRepository(DiscussionParticipant)
         .delete({ discussionId: id, userId: scope.actor.sub });
@@ -862,7 +901,10 @@ export class ReviewDiscussionService {
 
   async reorder(scope: DiscussionScope, stage: DiscussionStage, ids: string[]) {
     if (!scope.editor || scope.assignment)
-      throw new ForbiddenException('Discussions cannot be reordered');
+      throw new ForbiddenException({
+        message: 'Discussions cannot be reordered',
+        code: 'REVIEW_DISCUSSION_REORDER_FORBIDDEN',
+      });
     this.assertStage(await this.context(scope, stage));
     await this.discussionsRepo.manager.transaction(async (em) => {
       await em.getRepository(Submission).findOneOrFail({

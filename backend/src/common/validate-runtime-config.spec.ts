@@ -138,6 +138,49 @@ describe('validateBackendRuntimeConfig', () => {
     );
   });
 
+  describe('private LAN HTTP', () => {
+    const origin = 'http://192.168.161.61:5240';
+    const lanConfig = {
+      NODE_ENV: 'production',
+      JWT_SECRET: 'a'.repeat(32),
+      DB_PASSWORD: 'real-prod-password-not-in-blocklist',
+      AUTH_COOKIE_SECURE: 'false',
+      ALLOW_LAN_HTTP: 'true',
+      APP_BASE_URL: origin,
+      FRONTEND_ORIGIN: origin,
+    };
+
+    it('allows insecure cookies for an explicitly configured private origin', () => {
+      expect(() =>
+        validateBackendRuntimeConfig(configFromEnv(lanConfig)),
+      ).not.toThrow();
+    });
+
+    it.each([
+      { ALLOW_LAN_HTTP: 'false' },
+      { APP_BASE_URL: 'http://192.168.161.61:5240/login' },
+      { FRONTEND_ORIGIN: 'http://localhost:5240' },
+      {
+        APP_BASE_URL: 'http://8.8.8.8:5240',
+        FRONTEND_ORIGIN: 'http://8.8.8.8:5240',
+      },
+    ])('rejects an invalid LAN HTTP configuration (%j)', (overrides) => {
+      expect(() =>
+        validateBackendRuntimeConfig(
+          configFromEnv({ ...lanConfig, ...overrides }),
+        ),
+      ).toThrow(RuntimeConfigError);
+    });
+
+    it('still checks deployment secrets in LAN HTTP mode', () => {
+      expect(() =>
+        validateBackendRuntimeConfig(
+          configFromEnv({ ...lanConfig, DB_PASSWORD: 'changeme' }),
+        ),
+      ).toThrow(/DB_PASSWORD/);
+    });
+  });
+
   it('requires EMAIL_SERVICE_TOKEN when EMAIL_SERVICE_URL is not loopback in production', () => {
     expect(() =>
       validateBackendRuntimeConfig(

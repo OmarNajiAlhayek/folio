@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { ComponentProps } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { jsx } from 'react/jsx-runtime';
+import { NextIntlClientProvider } from 'next-intl';
 import { ApiError } from '@/lib/api-response';
+import { useApiErrorMessages } from '@/lib/use-api-error-messages';
+import ar from '../../messages/ar.json';
+import en from '../../messages/en.json';
 import {
   getApiErrorKind,
   isCsrfApiError,
@@ -124,6 +131,70 @@ describe('resolveApiErrorMessage', () => {
       },
     );
     expect(msg).toBe('أدخل بيان تعارض المصالح (أو «لا يوجد»).');
+  });
+});
+
+describe('useApiErrorMessages', () => {
+  const fallback = 'تعذّر حفظ التغييرات.';
+
+  function renderMessage(locale: 'ar' | 'en', err: ApiError) {
+    function Message() {
+      const { resolve } = useApiErrorMessages();
+      return jsx('p', { children: resolve(err, fallback) });
+    }
+
+    return renderToStaticMarkup(
+      jsx(NextIntlClientProvider, {
+        locale,
+        messages: locale === 'ar' ? ar : en,
+        timeZone: 'UTC',
+        children: jsx(Message, {}),
+      } satisfies ComponentProps<typeof NextIntlClientProvider>),
+    );
+  }
+
+  it.each([
+    [new ApiError('Access denied', 'FORBIDDEN', 403), ar.ApiErrors.forbidden],
+    [
+      new ApiError('Cannot access this submission', 'FORBIDDEN', 403),
+      ar.ApiErrors.forbidden,
+    ],
+    [
+      new ApiError('Session has expired', 'UNAUTHORIZED', 401),
+      ar.ApiErrors.unauthorized,
+    ],
+    [
+      new ApiError('Title is required', 'VALIDATION_ERROR', 400),
+      ar.ApiErrors.badRequest,
+    ],
+    [
+      new ApiError('Discussion not found', 'NOT_FOUND', 404),
+      ar.ApiErrors.notFound,
+    ],
+    [new ApiError('Already exists', 'HTTP_ERROR', 409), fallback],
+    [
+      new ApiError(
+        'Accept the invitation',
+        'REVIEW_INVITATION_NOT_ACCEPTED',
+        403,
+      ),
+      ar.ApiErrors.reviewInvitationNotAccepted,
+    ],
+    [
+      new ApiError('File is larger than 25 MB', 'FILE_TOO_LARGE', 413),
+      ar.ApiErrors.fileTooLarge,
+    ],
+    [
+      new ApiError('Invalid or expired verification code', 'OTP_EXPIRED', 400),
+      ar.ApiErrors.otpExpired,
+    ],
+  ])('localizes API error %s in Arabic', (err, expected) => {
+    expect(renderMessage('ar', err)).toBe(`<p>${expected}</p>`);
+  });
+
+  it('keeps detailed validation messages for the English locale', () => {
+    const err = new ApiError('Title is required', 'VALIDATION_ERROR', 400);
+    expect(renderMessage('en', err)).toBe('<p>Title is required</p>');
   });
 });
 

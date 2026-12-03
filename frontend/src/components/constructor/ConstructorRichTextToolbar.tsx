@@ -19,6 +19,7 @@ import {
 import type { ConstructorTipTapVariant } from '@/lib/constructor-tiptap-extensions';
 import type { ConstructorFootnote } from '@/lib/constructor-content.types';
 import { apiUpload } from '@/lib/api';
+import { browserUuid } from '@/lib/browser-uuid';
 import { SimpleTooltip } from '@/components/ui/tooltip';
 
 function keepEditorSelection(e: MouseEvent) {
@@ -106,7 +107,7 @@ export function ConstructorRichTextToolbar({
 
   function insertFootnote(placement: 'footnote' | 'endnote') {
     if (!onFootnotesChange) return;
-    const id = crypto.randomUUID();
+    const id = browserUuid();
     const text = window.prompt(t('footnoteBodyPrompt'), '') ?? '';
     if (!text.trim()) return;
     const nextFootnotes = [

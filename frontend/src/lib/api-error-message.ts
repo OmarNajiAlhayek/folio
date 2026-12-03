@@ -50,7 +50,7 @@ const INVALID_CREDENTIALS_MESSAGE_RE = /^invalid email or password\.?$/i;
 
 /** PermissionsGuard boilerplate — use the translated `forbidden` copy instead. */
 const GENERIC_FORBIDDEN_MESSAGE_RE =
-  /^(insufficient permissions|forbidden|route requires explicit permissions)\.?$/i;
+  /^(insufficient permissions|forbidden|route requires explicit permissions|cannot access this submission)\.?$/i;
 
 const CSRF_MESSAGE_RE = /invalid or missing csrf token/i;
 
@@ -134,14 +134,15 @@ function messageForKind(
 }
 
 /**
- * User-facing copy for API failures. Prefers translated status messages over raw
- * Nest/throttler strings; uses `fallback` for unknown errors.
+ * User-facing copy for API failures. The API sends its messages in English, so
+ * callers using another locale should disable raw messages.
  */
 export function resolveApiErrorMessage(
   err: unknown,
   fallback: string,
   messages: ApiErrorMessageBundle = DEFAULT_API_ERROR_MESSAGES,
   codeMessages?: Readonly<Record<string, string>>,
+  allowRawMessage = true,
 ): string {
   if (!(err instanceof ApiError)) {
     if (err instanceof TypeError && /fetch/i.test(String(err.message))) {
@@ -150,8 +151,9 @@ export function resolveApiErrorMessage(
     return fallback;
   }
 
-  if (err.code && codeMessages?.[err.code]) {
-    return codeMessages[err.code]!;
+  if (err.code && codeMessages && Object.hasOwn(codeMessages, err.code)) {
+    const translated = codeMessages[err.code];
+    if (translated) return translated;
   }
 
   if (isCsrfApiError(err)) {
@@ -176,19 +178,18 @@ export function resolveApiErrorMessage(
   ) {
     return messages.invalidCredentials;
   }
-  if (isUserFacingApiMessage(err.message)) {
-    if (kind === 'badRequest') return err.message;
-    if (kind === 'unauthorized' || kind === 'forbidden') return err.message;
-  }
-  if (kind !== 'generic') {
-    return messageForKind(kind, messages);
-  }
-
-  if (isUserFacingApiMessage(err.message)) {
+  if (
+    allowRawMessage &&
+    (kind === 'badRequest' ||
+      kind === 'unauthorized' ||
+      kind === 'forbidden' ||
+      kind === 'generic') &&
+    isUserFacingApiMessage(err.message)
+  ) {
     return err.message;
   }
 
-  return fallback;
+  return messageForKind(kind, messages) || fallback;
 }
 
 export function apiErrorBundleFromTranslations(

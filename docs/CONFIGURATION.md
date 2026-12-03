@@ -72,6 +72,7 @@ or `python -c "import secrets; print(secrets.token_urlsafe(32))"`. One value per
 | `JWT_SECRET` | — | Required; 32+ random chars in any deployed environment |
 | `JWT_EXPIRES_IN` / `REFRESH_EXPIRES_IN` | `15m` / `30d` | |
 | `AUTH_COOKIE_SECURE` | `false` | `true` whenever served over HTTPS |
+| `ALLOW_LAN_HTTP` | `false` | Opt in to HTTP on a matching private IPv4 `APP_BASE_URL` and `FRONTEND_ORIGIN` for LAN testing |
 | `AUTH_RETURN_BEARER` | `false` | Returns the token in login JSON; bearer requests skip CSRF. Test harnesses only |
 | `AUTH_OTP_TTL_MS` | `900000` | Email OTP lifetime |
 | `AUTH_OTP_MAX_ATTEMPTS` / `AUTH_OTP_RESEND_COOLDOWN_MS` / `AUTH_OTP_MAX_SENDS_PER_HOUR` | `5` / `60000` / `5` | |

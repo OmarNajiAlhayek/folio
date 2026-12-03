@@ -15,6 +15,51 @@ npm run start:dev
 - Swagger: `http://localhost:5243/api-docs`
 - Health: `http://localhost:5243/api/v1/health`
 
+### Development seed data
+
+`npm run seed` populates all nine active catalog journals. Each journal receives
+21 bilingual manuscripts, including 10 public articles across two issues. The
+other manuscripts cover drafts, editorial queues, reviewer invitations, active and
+completed reviews, revision requests, rejection, acceptance, copyediting, and
+retraction. Seeded workflows include PDF files, review reports, and discussions.
+Empty editorial boards receive five sample members.
+
+The additional accounts use the password `FolioDemo123!`. Replace `artsj` with
+the slug of any catalog journal:
+
+| Role       | Example accounts                                                |
+| ---------- | --------------------------------------------------------------- |
+| Author     | `author1.artsj@folio.dev` through `author3.artsj@folio.dev`     |
+| Reviewer   | `reviewer1.artsj@folio.dev` through `reviewer3.artsj@folio.dev` |
+| Copyeditor | `copyeditor1.artsj@folio.dev`                                   |
+
+The seed still provisions the existing demo accounts and journal staff. Run
+`npm run seed` again to fill in missing examples. The `seed:perf` command
+keeps its separate load-test fixtures.
+
+### Demonstrate plagiarism checking
+
+Each journal has an under-review fixture with a verbatim Arabic passage from a
+published fixture in the same journal. A second, reviewed manuscript is
+available for comparison. The test uses the same report and background worker
+as the editor and assigned reviewer.
+
+1. Run `npm run seed` in `backend/`.
+2. Set `AI_SERVICE_ENABLED=true`, `AI_EXACT_MATCH_ENABLED=true`, and
+   `AI_JOBS_CONSUMER_ENABLED=true` in the backend. Set
+   `EXACT_MATCH_ENABLED=true` in the AI service and point `VECTOR_DB_*` at the
+   same database. The `corpus` extra is sufficient for this scenario.
+3. From `services/ai-service/`, run `python scripts/index_demo_corpus.py`.
+   In a Compose deployment, run `docker compose run --rm ai-service python
+scripts/index_demo_corpus.py` using the same Compose settings as the stack.
+4. Sign in as `editor@folio.dev` with `Editor123!`. Open **Local public
+   investment and regional growth: A methodological note** from the economics
+   queue. Open **Text similarity check** and start the report.
+   The overlapping case links to **Household spending and consumer prices:
+   A comparative study** and displays the matching Arabic passage. Run the
+   same check on **Employment transitions among graduates: A methodological
+   note** for the comparison case.
+
 ## Documentation
 
 Monorepo overview, all services, and sample accounts: [`../README.md`](../README.md).

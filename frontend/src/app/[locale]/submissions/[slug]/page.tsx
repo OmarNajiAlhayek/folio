@@ -31,6 +31,8 @@ import { SectionAssignmentPanel } from '@/components/section-assignment-panel';
 import { SubmissionStatusTimeline } from '@/components/submission-status-timeline';
 import { EditorAssignmentDiscussion } from '@/components/EditorAssignmentDiscussion';
 import {
+  DiscussionDraftProvider,
+  DiscussionNavigation,
   WorkflowDiscussions,
   ReviewRoundDiscussions,
 } from '@/components/WorkflowDiscussions';
@@ -409,9 +411,12 @@ function SubmissionDetailSkeleton() {
 }
 
 export default function SubmissionDetailPage() {
+  const { slug } = useParams<{ slug: string }>();
   return (
     <Suspense fallback={<SubmissionDetailSkeleton />}>
-      <SubmissionDetail />
+      <DiscussionDraftProvider key={slug}>
+        <SubmissionDetail />
+      </DiscussionDraftProvider>
     </Suspense>
   );
 }
@@ -1116,10 +1121,6 @@ function SubmissionDetail() {
         toast.error(t('reminderSendAtTooSoon'), { id: toastId });
         return;
       }
-      if (err instanceof ApiError && err.code === 'EMAIL_DB_FORBIDDEN') {
-        toast.error(err.message, { id: toastId });
-        return;
-      }
       showApiError(err, t('reminderRescheduleFailed'), { id: toastId });
     } finally {
       setBusy(false);
@@ -1724,6 +1725,13 @@ function SubmissionDetail() {
           </div>
         ) : null}
       </header>
+
+      {sub.status !== 'draft' && (
+        <DiscussionNavigation
+          submissionSlug={sub.slug}
+          includeReview={isEditorView || isAuthor}
+        />
+      )}
 
       {/* Dual Column Layout Grid */}
       <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -2499,7 +2507,11 @@ function SubmissionDetail() {
                             )}
                           </details>
                           {asg && (
-                            <EditorAssignmentDiscussion assignmentSlug={asg} />
+                            <EditorAssignmentDiscussion
+                              assignmentSlug={asg}
+                              round={selectedRound}
+                              allowCreate={isActiveRound}
+                            />
                           )}
                         </div>
                       );

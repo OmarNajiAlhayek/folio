@@ -6,8 +6,12 @@ import { DiscussionPanel } from '@/components/WorkflowDiscussions';
 
 export function EditorAssignmentDiscussion({
   assignmentSlug,
+  round,
+  allowCreate,
 }: {
   assignmentSlug: string;
+  round: number;
+  allowCreate: boolean;
 }) {
   const t = useTranslations('SubmissionDetail');
   const [expanded, setExpanded] = useState(false);
@@ -26,6 +30,9 @@ export function EditorAssignmentDiscussion({
         <DiscussionPanel
           base={`/assignments/${encodeURIComponent(assignmentSlug)}/discussions`}
           stage="review"
+          round={round}
+          allowCreate={allowCreate}
+          followLinks={false}
         />
       )}
     </div>

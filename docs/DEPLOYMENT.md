@@ -96,12 +96,10 @@ themselves on start:
 - **`EMAIL_PROVIDER` must not be `noop`.** The email service exits rather than
   pretend to deliver reviewer invitations. Set `smtp` and fill `SMTP_HOST`,
   `EMAIL_FROM` and credentials.
-- **`AUTH_COOKIE_SECURE` must be `true`,** which means `APP_BASE_URL` must be
-  `https://`. A browser silently discards a `Secure` cookie sent over plain
-  HTTP, so an HTTP deployment logs users in and then treats every subsequent
-  request as anonymous.
+- **HTTPS deployments use `AUTH_COOKIE_SECURE=true`** and an `https://` base
+  URL. For a trusted LAN test using HTTP, use the explicit configuration below.
 
-**Terminate TLS before letting anyone in.** Compose ships no terminator. Put a
+For HTTPS deployments, terminate TLS at a reverse proxy. Compose ships no terminator. Put a
 reverse proxy in front of the frontend, point `APP_BASE_URL` and
 `FRONTEND_ORIGIN` at it, and keep the container ports on loopback (the default).
 
@@ -134,8 +132,8 @@ surfaces as a failed container rather than a half-migrated database.
 ### Published ports
 
 All three are bound to `127.0.0.1` by default, so only the reverse proxy on the
-same host can reach them. Override in `.env` (e.g. `FRONTEND_HTTP_PORT=0.0.0.0:5240`)
-only when the proxy runs on another machine.
+same host can reach them. Set `FRONTEND_HTTP_PORT` to a specific host address
+for a remote reverse proxy or a private LAN HTTP test.
 
 | Port | Service | Notes |
 |------|---------|-------|
@@ -150,6 +148,35 @@ compose network:
 docker compose exec postgres psql -U postgres folio_review
 docker compose exec backend node -e "console.log(process.env.NODE_ENV)"
 ```
+
+### HTTP testing on a private LAN
+
+In the root `.env` on the Docker host, replace the existing entries with these
+values. Substitute the server's private IPv4 address if it differs from the example.
+
+```dotenv
+APP_BASE_URL=http://192.168.161.61:5240
+FRONTEND_ORIGIN=http://192.168.161.61:5240
+FRONTEND_HTTP_PORT=192.168.161.61:5240
+BACKEND_HTTP_PORT=127.0.0.1:5243
+NEXT_PUBLIC_API_URL=
+ALLOW_LAN_HTTP=true
+AUTH_COOKIE_SECURE=false
+```
+
+This setting is for test accounts on a trusted network because HTTP sends passwords
+and session cookies without transport encryption. The frontend proxies API requests
+on port 5240. `FRONTEND_ORIGIN` uses the same origin as `APP_BASE_URL`, without a
+trailing slash. Run from the root of the updated checkout:
+
+```bash
+docker compose config --quiet
+docker compose build backend frontend
+docker compose up -d
+curl --fail http://192.168.161.61:5240/api/v1/health
+```
+
+Open `http://192.168.161.61:5240/ar/login` from a device on the LAN.
 
 ### Optional components
 

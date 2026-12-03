@@ -66,7 +66,14 @@ export class AiClientService implements OnModuleDestroy {
   }
 
   isCorpusSimilarityEnabled(): boolean {
-    return this.isAiSimilarityFeatureEnabled() || this.isWebSimilarityEnabled();
+    return (
+      this.isAiSimilarityFeatureEnabled() ||
+      this.isWebSimilarityEnabled() ||
+      (this.isEnabled() &&
+        this.config
+          .get<string>('AI_EXACT_MATCH_ENABLED', 'false')
+          .toLowerCase() === 'true')
+    );
   }
 
   isWebSimilarityEnabled(): boolean {

@@ -174,7 +174,7 @@ export class AiJobsProcessor {
     const localEnabled = this.aiClient.isSimilarityEnabled();
     const webEnabled = this.aiClient.isWebSimilarityEnabled();
 
-    if (!localEnabled && !webEnabled) {
+    if (!this.aiClient.isCorpusSimilarityEnabled()) {
       return { status: 'unavailable' };
     }
 
