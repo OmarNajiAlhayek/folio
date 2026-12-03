@@ -1,12 +1,17 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
+import { apiJson } from '@/lib/api';
 import { startOrcidAuth, type OrcidAuthMode } from '@/lib/orcid-auth';
+import { queryKeys } from '@/lib/query-keys';
+import { cn } from '@/lib/utils';
 
 type OrcidButtonProps = {
   mode?: OrcidAuthMode;
   next?: string;
+  divider?: 'before' | 'after';
   className?: string;
 };
 
@@ -33,27 +38,51 @@ function OrcidIcon() {
 export function OrcidButton({
   mode = 'login',
   next,
+  divider,
   className,
 }: OrcidButtonProps) {
   const t = useTranslations('Orcid');
   const locale = useLocale();
+  const { data, isPending } = useQuery({
+    queryKey: queryKeys.orcidStatus,
+    queryFn: ({ signal }) =>
+      apiJson<{ enabled: boolean }>('/auth/orcid/status', { signal }),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const enabled = data?.enabled === true;
+  const label = mode === 'link' ? t('linkWithOrcid') : t('continueWithOrcid');
+  const status = isPending
+    ? t('checkingAvailability')
+    : data?.enabled === false
+      ? t('comingLater')
+      : t('currentlyUnavailable');
 
   return (
-    <Button
-      type="button"
-      variant="outline"
-      className={className}
-      onClick={() => startOrcidAuth({ mode, locale, next })}
-    >
-      <OrcidIcon />
-      <span>
-        {mode === 'link' ? t('linkWithOrcid') : t('continueWithOrcid')}
-      </span>
-    </Button>
+    <>
+      {enabled && divider === 'before' && <OrcidDivider />}
+      <Button
+        type="button"
+        variant="outline"
+        className={cn(
+          'gap-2 disabled:cursor-not-allowed disabled:text-ink/70 disabled:opacity-100 disabled:hover:bg-paper',
+          className,
+        )}
+        disabled={!enabled}
+        onClick={() => startOrcidAuth({ mode, locale, next })}
+      >
+        <OrcidIcon />
+        <span>
+          {label}
+          {!enabled && <span className="font-normal"> · {status}</span>}
+        </span>
+      </Button>
+      {enabled && divider === 'after' && <OrcidDivider />}
+    </>
   );
 }
 
-export function OrcidDivider() {
+function OrcidDivider() {
   const t = useTranslations('Orcid');
   return (
     <div className="relative my-1 flex items-center gap-3">

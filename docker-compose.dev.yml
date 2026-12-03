@@ -101,6 +101,9 @@ services:
       --data-dir /data
       --api-key=xyz
       --enable-cors
+      --enable-search-analytics=true
+      --analytics-dir=/data/analytics
+      --analytics-flush-interval=60
     volumes:
       - folio-typesense-data:/data
     healthcheck:

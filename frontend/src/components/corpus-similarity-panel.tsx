@@ -1,11 +1,13 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown, FileSearch } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '@/i18n/navigation';
 import { apiJson } from '@/lib/api';
 import { Spinner } from '@/components/ui/spinner';
 import { CollapsibleSection } from '@/components/ui/collapsible-section';
+import { Button } from '@/components/ui/button';
 
 export type CorpusSimilaritySource = {
   articleId: string;
@@ -240,9 +242,13 @@ function webSimilarityBadgeCls(similarity: number, threshold: number): string {
 
 export function CorpusSimilarityPanel({ slug }: Props) {
   const t = useTranslations('SubmissionDetail');
+  const tCommon = useTranslations('Common');
   const locale = useLocale();
+  const headingId = useId();
+  const reportId = useId();
   const [expanded, setExpanded] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [activity, setActivity] = useState<'loading' | 'checking' | null>(null);
+  const loading = activity !== null;
   const [report, setReport] = useState<CorpusSimilarityReport | null>(null);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -285,7 +291,7 @@ export function CorpusSimilarityPanel({ slug }: Props) {
     const controller = new AbortController();
     pollAbortRef.current = controller;
 
-    setLoading(true);
+    setActivity('loading');
     setError('');
     try {
       const latest = await apiJson<AiJobResponse | null>(
@@ -298,6 +304,7 @@ export function CorpusSimilarityPanel({ slug }: Props) {
           latest.status === 'queued' ||
           latest.status === 'running')
       ) {
+        setActivity('checking');
         await pollJobUntilDone(latest.jobId, controller.signal);
         return;
       }
@@ -305,32 +312,22 @@ export function CorpusSimilarityPanel({ slug }: Props) {
         applyReport(latest.result, latest.completedAt);
         return;
       }
-
-      const started = await apiJson<AiJobResponse | CorpusSimilarityReport>(
-        `/submissions/${encodeURIComponent(slug)}/corpus-similarity/jobs`,
-        { method: 'POST', signal: controller.signal },
-      );
-      if (isImmediateReport(started)) {
-        applyReport(started);
-        return;
-      }
-      await pollJobUntilDone(started.jobId, controller.signal);
     } catch {
       if (controller.signal.aborted) return;
       setError(t('corpusSimilarityLoadFailed'));
     } finally {
       if (!controller.signal.aborted) {
-        setLoading(false);
+        setActivity(null);
       }
     }
   }, [slug, t, applyReport, pollJobUntilDone]);
 
-  const runAgain = useCallback(async () => {
+  const runCheck = useCallback(async () => {
     pollAbortRef.current?.abort();
     const controller = new AbortController();
     pollAbortRef.current = controller;
 
-    setLoading(true);
+    setActivity('checking');
     setError('');
     setReport(null);
     setCheckedAt(null);
@@ -349,7 +346,7 @@ export function CorpusSimilarityPanel({ slug }: Props) {
       setError(t('corpusSimilarityLoadFailed'));
     } finally {
       if (!controller.signal.aborted) {
-        setLoading(false);
+        setActivity(null);
       }
     }
   }, [slug, t, applyReport, pollJobUntilDone]);
@@ -371,6 +368,8 @@ export function CorpusSimilarityPanel({ slug }: Props) {
   const localStage = report?.status === 'ok' ? report.local : null;
   const webStage = report?.status === 'ok' ? report.web : null;
   const exactStage = report?.status === 'ok' ? (report.exact ?? null) : null;
+  const hasReportStages =
+    localStage != null || webStage != null || exactStage != null;
   const exactSourcesForDisplay =
     exactStage != null ? filterExactSourcesForDisplay(exactStage.sources) : [];
   const exactCoverage =
@@ -385,6 +384,7 @@ export function CorpusSimilarityPanel({ slug }: Props) {
     exactStage.error !== 'unreadable_submission';
   const allClear =
     report?.status === 'ok' &&
+    hasReportStages &&
     !hasLocalMatches &&
     !hasWebMatches &&
     !hasExactMatches &&
@@ -402,55 +402,115 @@ export function CorpusSimilarityPanel({ slug }: Props) {
     : null;
 
   return (
-    <div
+    <section
+      aria-labelledby={headingId}
       data-testid="corpus-similarity-panel"
-      className="rounded-lg border border-ink/10 bg-paper/30 px-4 py-4 dark:border-white/10"
+      className="min-w-0 rounded-2xl border border-ink/10 bg-surface p-4 shadow-xs sm:p-6 dark:border-white/10"
     >
-      <button
-        type="button"
-        data-testid="corpus-similarity-toggle"
-        onClick={onToggle}
-        className="flex w-full items-center justify-between gap-2 text-start"
-        aria-expanded={expanded}
-      >
-        <span className="text-sm font-semibold text-ink">
-          {t('corpusSimilarityTitle')}
-        </span>
-        <span className="text-xs text-ink/50">{expanded ? '−' : '+'}</span>
-      </button>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent">
+            <FileSearch aria-hidden="true" className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <h2
+              id={headingId}
+              className="font-serif text-lg font-semibold text-ink"
+            >
+              {t('corpusSimilarityTitle')}
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-ink/70">
+              {t('corpusSimilarityDisclaimer')}
+            </p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="corpus-similarity-toggle"
+          onClick={onToggle}
+          className="min-h-11 w-full shrink-0 gap-2 sm:w-auto"
+          aria-expanded={expanded}
+          aria-controls={reportId}
+        >
+          {t(expanded ? 'corpusSimilarityHide' : 'corpusSimilarityOpen')}
+          <ChevronDown
+            aria-hidden="true"
+            className={expanded ? 'size-4 rotate-180' : 'size-4'}
+          />
+        </Button>
+      </div>
 
       <CollapsibleSection
+        id={reportId}
         open={expanded}
         slide={false}
-        contentClassName="mt-3 space-y-3"
+        contentClassName="mt-4 space-y-4 border-t border-ink/10 pt-4 dark:border-white/10"
       >
-        <p className="text-xs leading-relaxed text-ink/60">
-          {t('corpusSimilarityDisclaimer')}
-        </p>
-
         {loading && (
           <div
+            role="status"
             data-testid="corpus-similarity-loading"
             className="flex items-center gap-2 text-sm text-ink/60"
           >
             <Spinner className="size-4" />
-            {t('corpusSimilarityLoading')}
+            {t(
+              activity === 'checking'
+                ? 'corpusSimilarityChecking'
+                : 'corpusSimilarityLoading',
+            )}
           </div>
         )}
 
-        {error && <p className="text-sm text-red-700">{error}</p>}
-
-        {!loading && !error && report?.status === 'unavailable' && (
-          <p
-            data-testid="corpus-similarity-unavailable"
-            className="text-sm text-ink/65"
-          >
-            {t('corpusSimilarityUnavailable')}
-          </p>
+        {error && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+              {error}
+            </p>
+            <Button type="button" variant="outline" onClick={() => void load()}>
+              {tCommon('retry')}
+            </Button>
+          </div>
         )}
+
+        {!loading && !error && report === null && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-ink/70">{t('corpusSimilarityNotRun')}</p>
+            <Button
+              type="button"
+              data-testid="corpus-similarity-start"
+              onClick={() => void runCheck()}
+            >
+              {t('corpusSimilarityStart')}
+            </Button>
+          </div>
+        )}
+
+        {!loading &&
+          !error &&
+          (report?.status === 'unavailable' ||
+            (report?.status === 'ok' && !hasReportStages)) && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p
+                role="status"
+                data-testid="corpus-similarity-unavailable"
+                className="text-sm text-ink/65"
+              >
+                {t('corpusSimilarityUnavailable')}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void runCheck()}
+              >
+                {tCommon('retry')}
+              </Button>
+            </div>
+          )}
 
         {!loading && !error && report?.status === 'no_text' && (
           <p
+            role="status"
             data-testid="corpus-similarity-no-text"
             className="text-sm text-ink/65"
           >
@@ -460,14 +520,15 @@ export function CorpusSimilarityPanel({ slug }: Props) {
 
         {!loading && !error && allClear && (
           <p
+            role="status"
             data-testid="corpus-similarity-clear"
-            className="text-sm text-ink/65"
+            className="rounded-xl bg-accent/5 px-4 py-3 text-sm text-ink/80"
           >
             {t('corpusSimilarityClear')}
           </p>
         )}
 
-        {!loading && !error && report?.status === 'ok' && (
+        {!loading && !error && report?.status === 'ok' && hasReportStages && (
           <div data-testid="corpus-similarity-result" className="space-y-6">
             {checkedAtLabel && (
               <p
@@ -485,166 +546,162 @@ export function CorpusSimilarityPanel({ slug }: Props) {
                   : t('corpusSimilarityExactError')}
               </p>
             )}
-            {exactStage != null &&
-              exactStage.error !== 'unreadable_submission' && (
-                <section
-                  data-testid="corpus-similarity-exact-section"
-                  className="space-y-3"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <h3 className="text-sm font-semibold text-ink">
-                      {t('corpusSimilarityExactTitle')}
-                    </h3>
-                    <div className="flex flex-col items-end leading-none">
-                      <span className={exactHeroCls(exactStage.overallPercent)}>
-                        {locale === 'ar'
-                          ? `${exactStage.overallPercent.toFixed(1)}٪`
-                          : `${exactStage.overallPercent.toFixed(1)}%`}
-                      </span>
-                      <span className="mt-1 text-xs text-ink/55">
-                        {t('corpusSimilarityExactOverallLabel')}
-                      </span>
-                    </div>
+            {exactStage != null && !exactStage.error && (
+              <section
+                data-testid="corpus-similarity-exact-section"
+                className="space-y-4 rounded-xl border border-ink/10 bg-paper/40 p-3 sm:p-4 dark:border-white/10"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-ink">
+                    {t('corpusSimilarityExactTitle')}
+                  </h3>
+                  <div className="flex flex-col items-end leading-none">
+                    <span className={exactHeroCls(exactStage.overallPercent)}>
+                      {locale === 'ar'
+                        ? `${exactStage.overallPercent.toFixed(1)}٪`
+                        : `${exactStage.overallPercent.toFixed(1)}%`}
+                    </span>
+                    <span className="mt-1 text-xs text-ink/55">
+                      {t('corpusSimilarityExactOverallLabel')}
+                    </span>
                   </div>
-                  <p className="text-xs text-ink/60">
-                    {t('corpusSimilarityExactExplainer', {
-                      total: exactStage.totalTokens,
-                      matched: exactStage.matchedTokens,
-                    })}
-                    {exactStage.referenceTokensSkipped > 0 &&
-                      ` ${t('corpusSimilarityExactReferencesSkipped', {
-                        tokens: exactStage.referenceTokensSkipped,
-                      })}`}
-                    {exactStage.quotedTokens > 0 &&
-                      ` ${t('corpusSimilarityExactQuoted', {
-                        tokens: exactStage.quotedTokens,
-                      })}`}
+                </div>
+                <p className="text-xs text-ink/60">
+                  {t('corpusSimilarityExactExplainer', {
+                    total: exactStage.totalTokens,
+                    matched: exactStage.matchedTokens,
+                  })}
+                  {exactStage.referenceTokensSkipped > 0 &&
+                    ` ${t('corpusSimilarityExactReferencesSkipped', {
+                      tokens: exactStage.referenceTokensSkipped,
+                    })}`}
+                  {exactStage.quotedTokens > 0 &&
+                    ` ${t('corpusSimilarityExactQuoted', {
+                      tokens: exactStage.quotedTokens,
+                    })}`}
+                </p>
+                {exactCoverage.length > 0 && (
+                  <div
+                    aria-hidden
+                    className="relative h-2 w-full overflow-hidden rounded-sm bg-ink/10"
+                  >
+                    {exactCoverage.map((seg, i) => (
+                      <div
+                        key={i}
+                        className={`absolute inset-y-0 ${exactCoverageSegmentCls(exactStage.overallPercent)}`}
+                        style={{
+                          insetInlineStart: `${seg.leftPct}%`,
+                          width: `${seg.widthPct}%`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+                {exactSourcesForDisplay.length === 0 && (
+                  <p className="text-sm text-ink/65">
+                    {t('corpusSimilarityExactClear')}
                   </p>
-                  {exactCoverage.length > 0 && (
-                    <div
-                      aria-hidden
-                      className="relative h-2 w-full overflow-hidden rounded-sm bg-ink/10"
-                    >
-                      {exactCoverage.map((seg, i) => (
-                        <div
-                          key={i}
-                          className={`absolute inset-y-0 ${exactCoverageSegmentCls(exactStage.overallPercent)}`}
-                          style={{
-                            left: `${seg.leftPct}%`,
-                            width: `${seg.widthPct}%`,
-                          }}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  {exactSourcesForDisplay.length === 0 && !exactStage.error && (
-                    <p className="text-sm text-ink/65">
-                      {t('corpusSimilarityExactClear')}
-                    </p>
-                  )}
-                  {exactSourcesForDisplay.length > 0 && (
-                    <ul className="space-y-4">
-                      {exactSourcesForDisplay.map((src) => {
-                        const pubTitle =
-                          locale === 'ar' && src.publication?.titleAr
-                            ? src.publication.titleAr
-                            : src.publication?.title;
-                        const sourceTitle =
-                          pubTitle ||
-                          src.title ||
-                          src.publication?.slug ||
-                          src.sourceUrl ||
-                          src.docId;
-                        return (
-                          <li
-                            key={src.docId}
-                            data-testid="corpus-similarity-exact-source"
-                            className="rounded-md border border-ink/10 bg-surface/80 p-3 dark:border-white/10"
-                          >
-                            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              {src.publication?.slug ? (
-                                <Link
-                                  href={`/publications/${src.publication.slug}`}
-                                  className="text-sm font-semibold text-accent hover:underline"
-                                >
-                                  {pubTitle ?? src.publication.slug}
-                                </Link>
-                              ) : src.sourceUrl ? (
-                                <a
-                                  href={src.sourceUrl}
-                                  target="_blank"
-                                  rel="noreferrer noopener"
-                                  dir="auto"
-                                  className="text-sm font-semibold text-accent hover:underline"
-                                >
-                                  {src.title || src.sourceUrl}
-                                </a>
-                              ) : (
-                                <span
-                                  dir="auto"
-                                  className="text-sm font-semibold text-ink"
-                                >
-                                  {src.title || src.docId}
-                                </span>
-                              )}
-                              <span
-                                className={exactBadgeCls(src.overlapPercent)}
+                )}
+                {exactSourcesForDisplay.length > 0 && (
+                  <ul className="space-y-4">
+                    {exactSourcesForDisplay.map((src) => {
+                      const pubTitle =
+                        locale === 'ar' && src.publication?.titleAr
+                          ? src.publication.titleAr
+                          : src.publication?.title;
+                      return (
+                        <li
+                          key={src.docId}
+                          data-testid="corpus-similarity-exact-source"
+                          className="rounded-md border border-ink/10 bg-surface/80 p-3 dark:border-white/10"
+                        >
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            {src.publication?.slug ? (
+                              <Link
+                                href={`/publications/${src.publication.slug}`}
+                                className="min-w-0 wrap-anywhere text-sm font-semibold text-accent hover:underline"
                               >
-                                {t('corpusSimilarityExactSourceOverlap', {
-                                  percent: src.overlapPercent.toFixed(1),
-                                  tokens: src.matchedTokens,
-                                })}
+                                {pubTitle ?? src.publication.slug}
+                              </Link>
+                            ) : src.sourceUrl ? (
+                              <a
+                                href={src.sourceUrl}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                dir="auto"
+                                className="min-w-0 wrap-anywhere text-sm font-semibold text-accent hover:underline"
+                              >
+                                {src.title || src.sourceUrl}
+                              </a>
+                            ) : (
+                              <span
+                                dir="auto"
+                                className="min-w-0 wrap-anywhere text-sm font-semibold text-ink"
+                              >
+                                {src.title || src.docId}
                               </span>
-                            </div>
-                            <p className="mt-1 text-[11px] text-ink/50">
-                              {isExactSourceEstimated(src)
-                                ? t('corpusSimilarityExactEstimated')
-                                : t('corpusSimilarityExactVerified')}
-                            </p>
-                            <ul className="mt-2 space-y-3">
-                              {src.spans.map((span, i) => (
-                                <li key={i} className="space-y-1 text-ink/70">
-                                  <p className="text-xs font-medium text-ink/50">
-                                    {t('corpusSimilarityExactSpanLength', {
-                                      tokens: span.tokenLength,
-                                    })}
-                                    {span.quoted &&
-                                      ` · ${t('corpusSimilarityExactQuotedSpan')}`}
-                                  </p>
-                                  <p
-                                    dir="auto"
-                                    className="font-serif text-sm leading-loose line-clamp-5"
-                                  >
-                                    <span className="font-sans font-medium text-ink/50">
+                            )}
+                            <span className={exactBadgeCls(src.overlapPercent)}>
+                              {t('corpusSimilarityExactSourceOverlap', {
+                                percent: src.overlapPercent.toFixed(1),
+                                tokens: src.matchedTokens,
+                              })}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-ink/50">
+                            {isExactSourceEstimated(src)
+                              ? t('corpusSimilarityExactEstimated')
+                              : t('corpusSimilarityExactVerified')}
+                          </p>
+                          <ul className="mt-3 space-y-3">
+                            {src.spans.map((span, i) => (
+                              <li
+                                key={i}
+                                className="space-y-2 border-t border-ink/10 pt-3"
+                              >
+                                <p className="text-xs font-medium text-ink/65">
+                                  {t('corpusSimilarityExactSpanLength', {
+                                    tokens: span.tokenLength,
+                                  })}
+                                  {span.quoted &&
+                                    ` · ${t('corpusSimilarityExactQuotedSpan')}`}
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  <div className="min-w-0 flex-[1_1_16rem] rounded-lg bg-paper p-3">
+                                    <p className="text-xs font-semibold text-ink/70">
                                       {t('corpusSimilarityExactInSubmission')}
-                                      :{' '}
-                                    </span>
-                                    {span.submissionSnippet}
-                                  </p>
-                                  <p
-                                    dir="auto"
-                                    className="font-serif text-sm leading-loose line-clamp-5"
-                                  >
-                                    <span className="font-sans font-medium text-ink/50">
-                                      {t('corpusSimilarityExactInSource', {
-                                        title: sourceTitle,
-                                      })}
-                                      :{' '}
-                                    </span>
-                                    {span.matchedSnippet?.trim()
-                                      ? span.matchedSnippet
-                                      : ''}
-                                  </p>
-                                </li>
-                              ))}
-                            </ul>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </section>
-              )}
+                                    </p>
+                                    <p
+                                      dir="auto"
+                                      className="mt-1 wrap-anywhere font-serif text-sm leading-relaxed text-ink/85"
+                                    >
+                                      {span.submissionSnippet}
+                                    </p>
+                                  </div>
+                                  {span.matchedSnippet?.trim() && (
+                                    <div className="min-w-0 flex-[1_1_16rem] rounded-lg bg-paper p-3">
+                                      <p className="text-xs font-semibold text-ink/70">
+                                        {t('corpusSimilarityExactInSource')}
+                                      </p>
+                                      <p
+                                        dir="auto"
+                                        className="mt-1 wrap-anywhere font-serif text-sm leading-relaxed text-ink/85"
+                                      >
+                                        {span.matchedSnippet}
+                                      </p>
+                                    </div>
+                                  )}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
 
             {localStage === null && (
               <p className="text-sm text-ink/65">
@@ -686,12 +743,12 @@ export function CorpusSimilarityPanel({ slug }: Props) {
                             {src.publication?.slug ? (
                               <Link
                                 href={`/publications/${src.publication.slug}`}
-                                className="text-sm font-semibold text-accent hover:underline"
+                                className="min-w-0 wrap-anywhere text-sm font-semibold text-accent hover:underline"
                               >
                                 {title ?? src.publication.slug}
                               </Link>
                             ) : (
-                              <span className="text-sm font-semibold text-ink">
+                              <span className="min-w-0 wrap-anywhere text-sm font-semibold text-ink">
                                 {src.indexedOnly
                                   ? t('corpusSimilarityIndexedOnly')
                                   : src.articleId}
@@ -711,13 +768,13 @@ export function CorpusSimilarityPanel({ slug }: Props) {
                           <ul className="mt-2 space-y-2">
                             {src.snippets.map((sn, i) => (
                               <li key={i} className="text-xs text-ink/70">
-                                <p dir="auto" className="line-clamp-2">
+                                <p dir="auto" className="wrap-anywhere">
                                   <span className="font-medium text-ink/50">
                                     {t('corpusSimilaritySubmissionBit')}:{' '}
                                   </span>
                                   {sn.submissionSnippet}
                                 </p>
-                                <p dir="auto" className="mt-1 line-clamp-2">
+                                <p dir="auto" className="mt-1 wrap-anywhere">
                                   <span className="font-medium text-ink/50">
                                     {t('corpusSimilarityCorpusBit')}:{' '}
                                   </span>
@@ -797,13 +854,13 @@ export function CorpusSimilarityPanel({ slug }: Props) {
                         <ul className="mt-2 space-y-2">
                           {src.snippets.map((sn, i) => (
                             <li key={i} className="text-xs text-ink/70">
-                              <p dir="auto" className="line-clamp-2">
+                              <p dir="auto" className="wrap-anywhere">
                                 <span className="font-medium text-ink/50">
                                   {t('corpusSimilaritySubmissionBit')}:{' '}
                                 </span>
                                 {sn.querySnippet}
                               </p>
-                              <p dir="auto" className="mt-1 line-clamp-2">
+                              <p dir="auto" className="mt-1 wrap-anywhere">
                                 <span className="font-medium text-ink/50">
                                   {t('corpusSimilarityWebBit')}:{' '}
                                 </span>
@@ -820,18 +877,18 @@ export function CorpusSimilarityPanel({ slug }: Props) {
             )}
 
             <div className="pt-1">
-              <button
+              <Button
                 type="button"
+                variant="outline"
                 data-testid="corpus-similarity-run-again"
-                onClick={() => void runAgain()}
-                className="text-xs font-medium text-accent/70 hover:text-accent transition-colors"
+                onClick={() => void runCheck()}
               >
                 {t('corpusSimilarityRunAgain')}
-              </button>
+              </Button>
             </div>
           </div>
         )}
       </CollapsibleSection>
-    </div>
+    </section>
   );
 }

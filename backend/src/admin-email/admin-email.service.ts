@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { AdminEmailTemplateDraft } from '@folio/shared';
 import { EmailServiceClient } from '../email-client/email-client.service';
 import type {
   EmailTemplateView,
@@ -55,7 +56,13 @@ export class AdminEmailService {
     templateKey: string,
     isOverdue: boolean | undefined,
     localeRaw?: string,
+    draft?: AdminEmailTemplateDraft,
   ): Promise<RenderedTemplateView> {
-    return this.emailClient.previewTemplate(templateKey, isOverdue, localeRaw);
+    return this.emailClient.previewTemplate(
+      templateKey,
+      isOverdue,
+      localeRaw,
+      draft,
+    );
   }
 }

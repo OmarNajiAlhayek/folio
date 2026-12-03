@@ -58,7 +58,7 @@ function sameDraft(a: Draft, b: Draft): boolean {
 
 function fieldCls(err: boolean) {
   return cn(
-    'w-full rounded-xl border bg-paper/60 px-3 py-2.5 text-sm text-ink outline-hidden transition focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60',
+    'w-full rounded-xl border bg-paper/60 px-3 py-2.5 text-sm text-ink outline-hidden transition focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60 read-only:cursor-default read-only:bg-ink/5 read-only:text-ink/75 read-only:focus:border-ink/15 dark:read-only:focus:border-white/15 read-only:focus:ring-0',
     err ? 'border-red-400' : 'border-ink/15 dark:border-white/15',
   );
 }
@@ -66,15 +66,6 @@ function fieldCls(err: boolean) {
 const SECTION_CLS =
   'rounded-2xl border border-ink/10 bg-surface p-5 shadow-xs sm:p-6';
 
-/**
- * Journal metadata staff maintain in the app (Damascus University,
- * 2026-09-14): registered titles for the journal manager only; ISSNs, aims and
- * scope, and the editorial board for the journal manager or the journal's own
- * editor-in-chief.
- *
- * The API decides which journals and which fields. This page mirrors it, so a
- * locked field reads as locked rather than failing on save.
- */
 export default function JournalSettingsPage() {
   const t = useTranslations('JournalSettings');
   const locale = useLocale();
@@ -117,38 +108,50 @@ export default function JournalSettingsPage() {
     setSelectedSlug(slug);
   }
 
-  function validate(d: Draft, canEditTitles: boolean): DraftErrors {
-    const out: DraftErrors = {};
-    if (canEditTitles) {
-      if (!d.titleAr.trim()) out.titleAr = t('titleRequired');
-      if (!d.titleEn.trim()) out.titleEn = t('titleRequired');
-    }
-    const issn = d.issn.trim() ? normalizeIssn(d.issn) : null;
-    const eissn = d.eissn.trim() ? normalizeIssn(d.eissn) : null;
-    if (d.issn.trim() && !issn) out.issn = t('issnInvalid');
-    if (d.eissn.trim() && !eissn) out.eissn = t('issnInvalid');
-    if (issn && eissn && issn === eissn) out.eissn = t('issnSame');
-    return out;
-  }
-
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!selected || !draft) return;
-    const nextErrors = validate(draft, selected.canEditTitles);
+    if (!selected || !draft || !baseline || saving) return;
+
+    const patch: JournalMetadataPatch = {};
+    const nextErrors: DraftErrors = {};
+    if (selected.canEditTitles) {
+      for (const field of ['titleAr', 'titleEn'] as const) {
+        const next = draft[field].trim();
+        if (next === baseline[field]) continue;
+        if (next) patch[field] = next;
+        else nextErrors[field] = t('titleRequired');
+      }
+    }
+    if (selected.canEditIssns) {
+      for (const field of ['issn', 'eissn'] as const) {
+        const raw = draft[field].trim();
+        if (raw === baseline[field]) continue;
+        const next = raw ? normalizeIssn(raw) : null;
+        if (raw && !next) nextErrors[field] = t('issnInvalid');
+        else if (next !== selected[field]) patch[field] = next;
+      }
+      if (patch.issn !== undefined || patch.eissn !== undefined) {
+        const issn = patch.issn === undefined ? selected.issn : patch.issn;
+        const eissn = patch.eissn === undefined ? selected.eissn : patch.eissn;
+        if (issn && issn === eissn) {
+          nextErrors[patch.eissn !== undefined ? 'eissn' : 'issn'] =
+            t('issnSame');
+        }
+      }
+    }
+    if (selected.canEditDescription) {
+      for (const field of ['descriptionAr', 'descriptionEn'] as const) {
+        const next = draft[field].trim() || null;
+        if (next !== selected[field]) patch[field] = next;
+      }
+    }
     if (Object.keys(nextErrors).length > 0) {
       setEdit({ key: selectedKey, draft, errors: nextErrors });
       return;
     }
-
-    const patch: JournalMetadataPatch = {
-      issn: draft.issn.trim() ? normalizeIssn(draft.issn) : null,
-      eissn: draft.eissn.trim() ? normalizeIssn(draft.eissn) : null,
-      descriptionAr: draft.descriptionAr.trim() || null,
-      descriptionEn: draft.descriptionEn.trim() || null,
-    };
-    if (selected.canEditTitles) {
-      patch.titleAr = draft.titleAr.trim();
-      patch.titleEn = draft.titleEn.trim();
+    if (Object.keys(patch).length === 0) {
+      setEdit(null);
+      return;
     }
 
     setSaving(true);
@@ -326,17 +329,21 @@ export default function JournalSettingsPage() {
             >
               {t('sectionIdentifiers')}
             </h2>
+            {!selected.canEditIssns && (
+              <p className="mt-1 text-xs text-ink/55">{t('issnsLockedHint')}</p>
+            )}
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <FormField
                 label={t('issn')}
                 error={errors.issn}
-                hint={t('issnHint')}
+                hint={selected.canEditIssns ? t('issnHint') : undefined}
               >
                 <input
                   dir="ltr"
                   value={draft.issn}
                   onChange={(e) => setField('issn', e.target.value)}
-                  placeholder="0000-0000"
+                  readOnly={!selected.canEditIssns}
+                  placeholder={selected.canEditIssns ? '0000-0000' : undefined}
                   maxLength={20}
                   autoComplete="off"
                   className={cn(fieldCls(!!errors.issn), 'font-mono')}
@@ -345,13 +352,14 @@ export default function JournalSettingsPage() {
               <FormField
                 label={t('eissn')}
                 error={errors.eissn}
-                hint={t('issnHint')}
+                hint={selected.canEditIssns ? t('issnHint') : undefined}
               >
                 <input
                   dir="ltr"
                   value={draft.eissn}
                   onChange={(e) => setField('eissn', e.target.value)}
-                  placeholder="0000-0000"
+                  readOnly={!selected.canEditIssns}
+                  placeholder={selected.canEditIssns ? '0000-0000' : undefined}
                   maxLength={20}
                   autoComplete="off"
                   className={cn(fieldCls(!!errors.eissn), 'font-mono')}
@@ -367,7 +375,9 @@ export default function JournalSettingsPage() {
             >
               {t('sectionScope')}
             </h2>
-            <p className="mt-1 text-xs text-ink/55">{t('scopeHint')}</p>
+            <p className="mt-1 text-xs text-ink/55">
+              {t(selected.canEditDescription ? 'scopeHint' : 'scopeLockedHint')}
+            </p>
             <div className="mt-4 grid gap-4">
               <FormField label={t('descriptionAr')}>
                 <textarea
@@ -376,6 +386,7 @@ export default function JournalSettingsPage() {
                   rows={6}
                   value={draft.descriptionAr}
                   onChange={(e) => setField('descriptionAr', e.target.value)}
+                  readOnly={!selected.canEditDescription}
                   maxLength={10000}
                   className={fieldCls(false)}
                 />
@@ -387,6 +398,7 @@ export default function JournalSettingsPage() {
                   rows={6}
                   value={draft.descriptionEn}
                   onChange={(e) => setField('descriptionEn', e.target.value)}
+                  readOnly={!selected.canEditDescription}
                   maxLength={10000}
                   className={fieldCls(false)}
                 />
@@ -410,15 +422,17 @@ export default function JournalSettingsPage() {
         </form>
 
         {/* Saves per change, independent of the form above; keyed so switching journals resets it. */}
-        <div className="lg:col-start-2">
-          {selected.canEditTitles ? (
-            <JournalSectionsEditor
-              key={`sections-${selected.slug}`}
-              slug={selected.slug}
-            />
-          ) : null}
-          <EditorialBoardEditor key={selected.slug} slug={selected.slug} />
-        </div>
+        {selected.canEditDescription && (
+          <div className="lg:col-start-2">
+            {selected.canEditTitles && (
+              <JournalSectionsEditor
+                key={`sections-${selected.slug}`}
+                slug={selected.slug}
+              />
+            )}
+            <EditorialBoardEditor key={selected.slug} slug={selected.slug} />
+          </div>
+        )}
       </div>
     </main>
   );

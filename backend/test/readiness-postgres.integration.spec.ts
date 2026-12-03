@@ -1,6 +1,6 @@
 /**
  * Opt-in PostgreSQL integration regressions for journal-manager handovers,
- * append-only handover history, role-invitation reauthorization, and explicit
+ * handover history, role-invitation reauthorization, and explicit
  * publication PDF approval + SHA-256 verification.
  *
  * Run against an isolated PostgreSQL database (never production or working data):
@@ -162,7 +162,7 @@ type ApprovalRow = {
       return { id: user.id, email: user.email };
     }
 
-    it('enforces PostgreSQL handover invariants, idempotency, staff release, and append-only trigger', async () => {
+    it('enforces PostgreSQL handover invariants, idempotency, staff release, and recorded history', async () => {
       const sys = await createUserWithRoles('sys', [
         ROLE_SLUGS.AUTHOR,
         ROLE_SLUGS.SYSTEM_MANAGER,
@@ -397,22 +397,20 @@ type ApprovalRow = {
         ROLE_SLUGS.JOURNAL_MANAGER,
       );
 
-      // 8. PostgreSQL append-only trigger blocks UPDATE, DELETE, and TRUNCATE
+      // A subsequent handover appends a row while the earlier record stays intact.
+      const persistedHandovers = await dataSource.query<HandoverRow[]>(
+        `SELECT id, journal_id, actor_id, previous_manager_id, new_manager_id
+           FROM journal_manager_handovers WHERE journal_id = $1`,
+        [j1.id],
+      );
+      expect(persistedHandovers).toEqual(handoversAfterFirst);
       await expect(
         dataSource.query(
-          `UPDATE journal_manager_handovers SET new_manager_id = $1 WHERE journal_id = $2`,
-          [jm1.id, j1.id],
+          `SELECT tgname FROM pg_trigger
+            WHERE tgrelid = 'journal_manager_handovers'::regclass
+              AND NOT tgisinternal`,
         ),
-      ).rejects.toThrow(/append-only/i);
-      await expect(
-        dataSource.query(
-          `DELETE FROM journal_manager_handovers WHERE journal_id = $1`,
-          [j1.id],
-        ),
-      ).rejects.toThrow(/append-only/i);
-      await expect(
-        dataSource.query(`TRUNCATE TABLE journal_manager_handovers`),
-      ).rejects.toThrow(/append-only/i);
+      ).resolves.toEqual([]);
     });
 
     it('rejects revoked inviter authority and enforces journal-targeted invitation consent in PostgreSQL', async () => {

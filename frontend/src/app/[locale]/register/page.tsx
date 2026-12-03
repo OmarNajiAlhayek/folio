@@ -4,7 +4,7 @@ import { Suspense, useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/navigation';
-import { Controller, useForm } from 'react-hook-form';
+import { useController, useForm } from 'react-hook-form';
 import { Building2, Lock, Mail, User } from 'lucide-react';
 import { apiJson } from '@/lib/api';
 import { sanitizeNextParam } from '@/lib/auth-redirect';
@@ -23,7 +23,7 @@ import { Input, inputFieldClass } from '@/components/ui/input';
 import { type KeywordAddFailure, serializeKeywords } from '@/lib/keywords';
 import { type z } from 'zod';
 import { registerSchema, translatedZodResolver } from '@/lib/validation';
-import { OrcidButton, OrcidDivider } from '@/components/auth/orcid-button';
+import { OrcidButton } from '@/components/auth/orcid-button';
 import { CONSTRUCTOR_ENTRY_POINTS_ENABLED } from '@/lib/constructor-entry-points';
 
 const REGISTER_KEYWORD_TOAST_ID = 'register-keyword-add';
@@ -61,7 +61,8 @@ function RegisterForm() {
           ...v,
           affiliation: v.affiliation === '' ? undefined : v.affiliation,
           orcid: v.orcid === '' ? undefined : v.orcid,
-          reviewKeywords: serializeReviewKeywords(),
+          reviewKeywords:
+            v.willingToReview === true ? serializeReviewKeywords() : undefined,
         };
       }),
     [tv, serializeReviewKeywords],
@@ -81,6 +82,11 @@ function RegisterForm() {
       displayName: '',
       willingToReview: false,
     },
+  });
+
+  const { field: reviewConsent } = useController({
+    name: 'willingToReview',
+    control,
   });
 
   const keywordAddMessages = useMemo(
@@ -339,65 +345,63 @@ function RegisterForm() {
                   />
                 </FormField>
 
-                {/* Review interests (tag input) */}
-                <div className="flex flex-col gap-1 text-sm">
-                  <span
-                    id="register-review-keywords-label"
-                    className="font-semibold text-ink/85"
-                  >
-                    {t('reviewKeywords')}
-                  </span>
-                  <div
-                    className={
-                      errors.reviewKeywords
-                        ? 'rounded-md ring-2 ring-red-400/80 ring-offset-1 ring-offset-surface'
-                        : undefined
-                    }
-                  >
-                    <KeywordTagsInput
-                      tags={reviewKeywordTags}
-                      onChange={(next) => {
-                        setReviewKeywordTags(next);
-                        clearErrors('reviewKeywords');
-                      }}
-                      inputValue={reviewKeywordDraft}
-                      onInputChange={setReviewKeywordDraft}
-                      placeholder={t('reviewKeywordsPlaceholder')}
-                      id="register-review-keywords"
-                      aria-labelledby="register-review-keywords-label"
-                      aria-describedby="register-review-keywords-hint"
-                      maxTags={50}
-                      maxSerializedLength={2000}
-                      locale={locale === 'ar' ? 'ar' : 'en'}
-                      onCommitFailure={onReviewKeywordCommitFailure}
-                    />
-                  </div>
-                  <span
-                    id="register-review-keywords-hint"
-                    className="text-[10px] text-ink/50 leading-tight"
-                  >
-                    {t('reviewKeywordsHint', {
-                      count: reviewKeywordTags.length,
-                    })}
-                  </span>
-                  {errors.reviewKeywords && (
-                    <span className="text-xs text-red-600 mt-0.5">
-                      {errors.reviewKeywords.message}
-                    </span>
-                  )}
-                </div>
-
-                <Controller
-                  name="willingToReview"
-                  control={control}
-                  render={({ field }) => (
-                    <Checkbox
-                      label={t('willingToReview')}
-                      checked={field.value ?? false}
-                      onCheckedChange={field.onChange}
-                    />
-                  )}
+                <Checkbox
+                  label={t('willingToReview')}
+                  checked={reviewConsent.value ?? false}
+                  onCheckedChange={(checked) => {
+                    reviewConsent.onChange(checked);
+                    if (!checked) clearErrors('reviewKeywords');
+                  }}
                 />
+
+                {reviewConsent.value && (
+                  <div className="flex flex-col gap-1 text-sm">
+                    <span
+                      id="register-review-keywords-label"
+                      className="font-semibold text-ink/85"
+                    >
+                      {t('reviewKeywords')}
+                    </span>
+                    <div
+                      className={
+                        errors.reviewKeywords
+                          ? 'rounded-md ring-2 ring-red-400/80 ring-offset-1 ring-offset-surface'
+                          : undefined
+                      }
+                    >
+                      <KeywordTagsInput
+                        tags={reviewKeywordTags}
+                        onChange={(next) => {
+                          setReviewKeywordTags(next);
+                          clearErrors('reviewKeywords');
+                        }}
+                        inputValue={reviewKeywordDraft}
+                        onInputChange={setReviewKeywordDraft}
+                        placeholder={t('reviewKeywordsPlaceholder')}
+                        id="register-review-keywords"
+                        aria-labelledby="register-review-keywords-label"
+                        aria-describedby="register-review-keywords-hint"
+                        maxTags={50}
+                        maxSerializedLength={2000}
+                        locale={locale === 'ar' ? 'ar' : 'en'}
+                        onCommitFailure={onReviewKeywordCommitFailure}
+                      />
+                    </div>
+                    <span
+                      id="register-review-keywords-hint"
+                      className="text-[10px] text-ink/50 leading-tight"
+                    >
+                      {t('reviewKeywordsHint', {
+                        count: reviewKeywordTags.length,
+                      })}
+                    </span>
+                    {errors.reviewKeywords && (
+                      <span className="text-xs text-red-600 mt-0.5">
+                        {errors.reviewKeywords.message}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -410,8 +414,8 @@ function RegisterForm() {
               {t('createAccount')}
             </Button>
 
-            <OrcidDivider />
             <OrcidButton
+              divider="before"
               mode="login"
               next={sanitizeNextParam(searchParams.get('next')) ?? undefined}
               className="w-full"

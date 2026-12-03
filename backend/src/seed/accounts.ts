@@ -16,6 +16,65 @@ import { ROLE_SLUGS } from '../rbac/permission-slugs';
 import { orcidCheckCharacter } from '../auth/orcid-id.util';
 import type { SeedContext } from './context';
 
+export const SAMPLE_AUTHOR = {
+  email: 'author@folio.dev',
+  displayName: 'ريم سامر الخطيب',
+  affiliation: 'مركز الدراسات والبحوث الاستراتيجية، جامعة دمشق',
+};
+
+const EDITORIAL_OFFICE = 'مديرية النشر العلمي، جامعة دمشق';
+
+const JOURNAL_STAFF: Record<
+  string,
+  { editor: string; sectionEditor: string; manager: string }
+> = {
+  artsj: {
+    editor: 'ليلى ناصر الحلبي',
+    sectionEditor: 'مازن فؤاد العطار',
+    manager: 'هبة سمير الخولي',
+  },
+  hisj: {
+    editor: 'عمر عادل الدروبي',
+    sectionEditor: 'سلمى كمال الشامي',
+    manager: 'باسل نزار العظم',
+  },
+  basj: {
+    editor: 'نادية مروان زيدان',
+    sectionEditor: 'سامر هشام الرفاعي',
+    manager: 'ربى طارق السيد',
+  },
+  econj: {
+    editor: 'فادي نبيل الحمصي',
+    sectionEditor: 'ديما فارس اليوسف',
+    manager: 'مها أسعد النجار',
+  },
+  eduj: {
+    editor: 'هالة رياض المصري',
+    sectionEditor: 'يزن غسان عوض',
+    manager: 'رنا فواز الصالح',
+  },
+  agrj: {
+    editor: 'خالد جمال الحسن',
+    sectionEditor: 'صفاء وليد إسماعيل',
+    manager: 'رامي نبيه حداد',
+  },
+  medj: {
+    editor: 'سوسن محمود العبد الله',
+    sectionEditor: 'كريم عدنان شحادة',
+    manager: 'ميس هاني فرحات',
+  },
+  lawj: {
+    editor: 'نزار سليم الكيالي',
+    sectionEditor: 'أمل ياسر المقداد',
+    manager: 'عماد رفيق الأتاسي',
+  },
+  engj: {
+    editor: 'ميساء حسن نعمان',
+    sectionEditor: 'أنس إبراهيم دياب',
+    manager: 'لينا أكرم قاسم',
+  },
+};
+
 export type SeededJournalStaff = {
   editorReqBySlug: Map<string, RequestUser>;
   sectionEditorBySlug: Map<string, User>;
@@ -66,6 +125,7 @@ export async function ensureUser(
     email: string;
     password: string;
     displayName: string;
+    legacyDisplayName?: string;
     roleSlugs: string[];
     profile?: {
       affiliation?: string | null;
@@ -87,8 +147,21 @@ export async function ensureUser(
       reviewKeywords: def.profile?.reviewKeywords ?? null,
       willingToReview: def.profile?.willingToReview ?? false,
     });
-  } else if (def.profile) {
-    await usersService.patchResearcherProfile(user.id, def.profile);
+  } else {
+    if (def.profile) {
+      await usersService.patchResearcherProfile(user.id, def.profile);
+    }
+    if (user.displayName === def.legacyDisplayName) {
+      await usersService.patchMyResearcherProfile(user.id, {
+        displayName: def.displayName,
+      });
+      user.displayName = def.displayName;
+    }
+  }
+  if (!user.preferredLocale) {
+    await usersService.patchResearcherProfile(user.id, {
+      preferredLocale: 'ar',
+    });
   }
   await usersService.markEmailVerified(user.id);
   await rbacService.assignRoles(user.id, def.roleSlugs);
@@ -125,10 +198,11 @@ export async function seedJournalEditors(options: {
     const editor = await ensureUser(usersService, rbacService, {
       email: seededEditorEmail(entry.slug),
       password: SEEDED_EDITOR_PASSWORD,
-      displayName: isPressEditor ? 'C. Editor' : `Editor, ${entry.slug}`,
+      displayName: JOURNAL_STAFF[entry.slug].editor,
+      legacyDisplayName: isPressEditor ? 'C. Editor' : `Editor, ${entry.slug}`,
       roleSlugs: [ROLE_SLUGS.EDITOR],
       profile: {
-        affiliation: entry.titleEn,
+        affiliation: entry.titleAr,
         orcid: isPressEditor ? '0000-0000-0000-0036' : devOrcid(orcidSerial++),
         reviewKeywords: null,
         willingToReview: false,
@@ -148,10 +222,11 @@ export async function seedJournalEditors(options: {
     const sectionEditor = await ensureUser(usersService, rbacService, {
       email: seededSectionEditorEmail(entry.slug),
       password: SEEDED_SECTION_EDITOR_PASSWORD,
-      displayName: `Section editor, ${entry.slug}`,
+      displayName: JOURNAL_STAFF[entry.slug].sectionEditor,
+      legacyDisplayName: `Section editor, ${entry.slug}`,
       roleSlugs: [ROLE_SLUGS.SECTION_EDITOR],
       profile: {
-        affiliation: entry.titleEn,
+        affiliation: entry.titleAr,
         orcid: devOrcid(orcidSerial++),
         willingToReview: false,
       },
@@ -185,11 +260,16 @@ export async function seedJournalManagers(options: {
   ].entries()) {
     await ensureUser(usersService, rbacService, {
       email,
-      displayName:
+      displayName: index === 0 ? 'طارق عادل خليل' : 'نور إياد منصور',
+      legacyDisplayName:
         index === 0 ? 'System administrator' : 'Reserve administrator',
       password: SEEDED_MANAGER_PASSWORD,
       roleSlugs: [ROLE_SLUGS.SYSTEM_MANAGER],
-      profile: { orcid: devOrcid(9000 + index), willingToReview: false },
+      profile: {
+        affiliation: 'مديرية تقانة المعلومات، جامعة دمشق',
+        orcid: devOrcid(9000 + index),
+        willingToReview: false,
+      },
     });
   }
   let orcidSerial = 200;
@@ -202,12 +282,13 @@ export async function seedJournalManagers(options: {
     const manager = await ensureUser(usersService, rbacService, {
       email: seededManagerEmail(entry.slug),
       password: SEEDED_MANAGER_PASSWORD,
-      displayName: isPressManager
+      displayName: JOURNAL_STAFF[entry.slug].manager,
+      legacyDisplayName: isPressManager
         ? 'M. Journal Manager'
         : `Manager, ${entry.slug}`,
       roleSlugs: [ROLE_SLUGS.JOURNAL_MANAGER],
       profile: {
-        affiliation: entry.titleEn,
+        affiliation: entry.titleAr,
         orcid: isPressManager ? '0000-0000-0000-0028' : devOrcid(orcidSerial++),
         willingToReview: false,
       },
@@ -250,37 +331,29 @@ export async function seedCoreAccounts(
   // These are deliberately synthetic — below any range ORCID issues — but
   // carry valid check digits.
   const author = await ensureUser(usersService, rbacService, {
-    email: 'author@folio.dev',
+    email: SAMPLE_AUTHOR.email,
     password: 'Author123!',
-    displayName: 'A. Researcher',
+    displayName: SAMPLE_AUTHOR.displayName,
+    legacyDisplayName: 'A. Researcher',
     roleSlugs: [ROLE_SLUGS.AUTHOR],
     profile: {
-      affiliation: 'Faculty of Information Studies, Arab Open University',
+      affiliation: SAMPLE_AUTHOR.affiliation,
       orcid: '0000-0000-0000-001X',
-      reviewKeywords: 'methods, reproducibility',
+      reviewKeywords: 'مناهج البحث، تحليل البيانات، الاتصال العلمي',
       willingToReview: false,
-    },
-  });
-  await ensureUser(usersService, rbacService, {
-    email: 'manager@folio.local',
-    password: 'Manager123!',
-    displayName: 'M. Journal Manager',
-    roleSlugs: [ROLE_SLUGS.JOURNAL_MANAGER],
-    profile: {
-      affiliation: 'Damascus University Journal — Editorial office',
-      orcid: '0000-0000-0000-0028',
     },
   });
   const reviewer = await ensureUser(usersService, rbacService, {
     email: 'reviewer@folio.dev',
     password: 'Reviewer123!',
-    displayName: 'R. Reviewer',
+    displayName: 'يوسف ماجد النعيمي',
+    legacyDisplayName: 'R. Reviewer',
     roleSlugs: [ROLE_SLUGS.REVIEWER],
     profile: {
-      affiliation: 'Institute for Sample Research',
+      affiliation: 'كلية الاقتصاد، جامعة حلب',
       orcid: '0000-0000-0000-0044',
       reviewKeywords:
-        'open access, digital publishing, economics, arabic journals, peer review',
+        'الوصول المفتوح، النشر الرقمي، اقتصاد المعرفة، التحكيم العلمي',
       willingToReview: true,
     },
   });
@@ -288,26 +361,28 @@ export async function seedCoreAccounts(
   const reviewer2 = await ensureUser(usersService, rbacService, {
     email: 'reviewer2@folio.dev',
     password: 'Reviewer123!',
-    displayName: 'S. Reviewer',
+    displayName: 'سحر منذر بركات',
+    legacyDisplayName: 'S. Reviewer',
     roleSlugs: [ROLE_SLUGS.REVIEWER],
     profile: {
-      affiliation: 'Faculty of Education, Damascus University',
+      affiliation: 'كلية التربية، جامعة تشرين',
       orcid: devOrcid(100),
       reviewKeywords:
-        'formative assessment, feedback, pedagogy, learning outcomes, higher education',
+        'التقويم التكويني، التغذية الراجعة، التعليم العالي، أخلاقيات البحث، خصوصية بيانات الطلاب',
       willingToReview: true,
     },
   });
   const reviewer3 = await ensureUser(usersService, rbacService, {
     email: 'reviewer3@folio.dev',
     password: 'Reviewer123!',
-    displayName: 'L. Reviewer',
+    displayName: 'بشرى وليد الموصلي',
+    legacyDisplayName: 'L. Reviewer',
     roleSlugs: [ROLE_SLUGS.REVIEWER],
     profile: {
-      affiliation: 'Faculty of Law, Damascus University',
+      affiliation: 'كلية الحقوق، جامعة دمشق',
       orcid: devOrcid(101),
       reviewKeywords:
-        'privacy law, data protection, legislation, compliance, research ethics',
+        'حماية البيانات الشخصية، القانون المقارن، الامتثال، أخلاقيات البحث',
       willingToReview: true,
     },
   });
@@ -315,10 +390,11 @@ export async function seedCoreAccounts(
   const copyeditor = await ensureUser(usersService, rbacService, {
     email: 'copyeditor@folio.local',
     password: 'Copyeditor123!',
-    displayName: 'P. Copyeditor',
+    displayName: 'نسرين أنور الهاشم',
+    legacyDisplayName: 'P. Copyeditor',
     roleSlugs: [ROLE_SLUGS.COPYEDITOR],
     profile: {
-      affiliation: 'Damascus University Journal — Editorial office',
+      affiliation: EDITORIAL_OFFICE,
       orcid: '0000-0000-0000-0052',
     },
   });

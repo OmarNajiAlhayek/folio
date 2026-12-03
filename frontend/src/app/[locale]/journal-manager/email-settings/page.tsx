@@ -6,7 +6,6 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Archive,
   BarChart3,
-  Check,
   ChevronLeft,
   ClipboardCheck,
   Clock,
@@ -25,115 +24,12 @@ import { useToastApiError } from '@/lib/use-toast-api-error';
 import { PERMISSION_SLUGS } from '@/lib/permissions';
 import { submissionQueueShellCls } from '@/lib/submission-list-ui';
 import { LoadingCenter, Spinner } from '@/components/ui/spinner';
-import {
-  Accordion,
-  AccordionItem,
-  AccordionTrigger,
-  AccordionContent,
-} from '@/components/ui/accordion';
+import { EmailTemplateWorkspace } from './email-template-workspace';
 
 type ReminderPolicy = {
   id: number;
   reviewDueInDays: number;
   updatedAt: string;
-};
-
-type EmailTemplate = {
-  templateKey: string;
-  locale: string;
-  subjectTemplate: string;
-  htmlBody: string;
-  textBody: string;
-  updatedAt: string;
-};
-
-const REVIEW_TEMPLATE_KEYS = ['reviewer-invited', 'reminder-due'] as const;
-
-const WORKFLOW_TEMPLATE_KEYS = [
-  'submission-submitted',
-  'submission-decision',
-  'submission-under-review',
-  'submission-published',
-] as const;
-
-const REVIEW_EDITOR_TEMPLATE_KEYS = [
-  'review-submitted',
-  'review-invitation-accepted',
-  'review-invitation-declined',
-] as const;
-
-const ROLE_TEMPLATE_KEYS = ['role-invitation'] as const;
-
-const COPYEDIT_TEMPLATE_KEYS = [
-  'copyedit-assigned',
-  'copyedit-queries-sent',
-  'copyedit-author-ready',
-] as const;
-
-type EmailTemplateKey =
-  | (typeof REVIEW_TEMPLATE_KEYS)[number]
-  | (typeof WORKFLOW_TEMPLATE_KEYS)[number]
-  | (typeof REVIEW_EDITOR_TEMPLATE_KEYS)[number]
-  | (typeof ROLE_TEMPLATE_KEYS)[number]
-  | (typeof COPYEDIT_TEMPLATE_KEYS)[number];
-
-const TEMPLATE_I18N: Record<
-  EmailTemplateKey,
-  { title: string; variables: string; showOverduePreview?: boolean }
-> = {
-  'reviewer-invited': {
-    title: 'templateReviewerInvited',
-    variables: 'variablesReviewer',
-  },
-  'reminder-due': {
-    title: 'templateReminderDue',
-    variables: 'variablesReminder',
-    showOverduePreview: true,
-  },
-  'submission-submitted': {
-    title: 'templateSubmissionSubmitted',
-    variables: 'variablesSubmissionSubmitted',
-  },
-  'submission-decision': {
-    title: 'templateSubmissionDecision',
-    variables: 'variablesSubmissionDecision',
-  },
-  'submission-under-review': {
-    title: 'templateSubmissionUnderReview',
-    variables: 'variablesSubmissionUnderReview',
-  },
-  'submission-published': {
-    title: 'templateSubmissionPublished',
-    variables: 'variablesSubmissionPublished',
-  },
-  'review-submitted': {
-    title: 'templateReviewSubmitted',
-    variables: 'variablesReviewEditor',
-  },
-  'review-invitation-accepted': {
-    title: 'templateReviewAccepted',
-    variables: 'variablesReviewEditor',
-  },
-  'review-invitation-declined': {
-    title: 'templateReviewDeclined',
-    variables: 'variablesReviewEditor',
-  },
-  'role-invitation': {
-    title: 'templateRoleInvitation',
-    variables: 'variablesRoleInvitation',
-  },
-  'copyedit-assigned': {
-    title: 'templateCopyeditAssigned',
-    variables: 'variablesCopyeditAssigned',
-  },
-  'copyedit-queries-sent': {
-    title: 'templateCopyeditQueriesSent',
-    variables: 'variablesCopyeditQueriesSent',
-  },
-  'copyedit-author-ready': {
-    title: 'templateCopyeditAuthorReady',
-    variables: 'variablesCopyeditAuthorReady',
-  },
 };
 
 type PipelineStatus = {
@@ -189,23 +85,13 @@ export default function EmailSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [policy, setPolicy] = useState<ReminderPolicy | null>(null);
   const [policyDays, setPolicyDays] = useState('');
-  const [templates, setTemplates] = useState<
-    Partial<Record<EmailTemplateKey, EmailTemplate>>
-  >({});
-  /** Match site locale on first paint so the initial GET uses the correct ?locale= */
-  const [editTemplateLocale, setEditTemplateLocale] = useState<'en' | 'ar'>(
-    () => (locale === 'ar' ? 'ar' : 'en'),
-  );
   const [busyPolicy, setBusyPolicy] = useState(false);
-  const [busyTemplateKey, setBusyTemplateKey] =
-    useState<EmailTemplateKey | null>(null);
   const [pipeline, setPipeline] = useState<PipelineStatus | null>(null);
   const [pipelineLoading, setPipelineLoading] = useState(false);
   const [pipelineError, setPipelineError] = useState<string | null>(null);
   const [requeueOutboxId, setRequeueOutboxId] = useState<string | null>(null);
   const [dlqReplayBusy, setDlqReplayBusy] = useState(false);
   const [dlqReplayLimit, setDlqReplayLimit] = useState('1');
-  const [templatesLoading, setTemplatesLoading] = useState(false);
   const { resolve: resolveApiError } = useApiErrorMessages();
   const describeEmailError = useCallback(
     (err: unknown, fallback: string) => {
@@ -222,18 +108,6 @@ export default function EmailSettingsPage() {
   const [activeTab, setActiveTab] = useState<
     'pipeline' | 'policy' | 'templates'
   >('pipeline');
-  const [selectedTemplateKey, setSelectedTemplateKey] =
-    useState<EmailTemplateKey>('reviewer-invited');
-  const [editorMode, setEditorMode] = useState<'html' | 'text'>('html');
-  const [previewData, setPreviewData] = useState<{
-    subject: string;
-    html: string;
-    text: string;
-  } | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewOverdue, setPreviewOverdue] = useState(false);
-  const [copiedVar, setCopiedVar] = useState<string | null>(null);
-
   const loadPolicy = useCallback(async () => {
     try {
       const p = await apiJson<ReminderPolicy>('/admin/email/reminder-policy');
@@ -246,42 +120,6 @@ export default function EmailSettingsPage() {
       throw err;
     }
   }, []);
-
-  const loadTemplates = useCallback(async (templateLocale: 'en' | 'ar') => {
-    const q = `?locale=${encodeURIComponent(templateLocale)}`;
-    const allKeys: EmailTemplateKey[] = [
-      ...REVIEW_TEMPLATE_KEYS,
-      ...WORKFLOW_TEMPLATE_KEYS,
-      ...REVIEW_EDITOR_TEMPLATE_KEYS,
-      ...ROLE_TEMPLATE_KEYS,
-      ...COPYEDIT_TEMPLATE_KEYS,
-    ];
-    const loaded = await Promise.all(
-      allKeys.map((key) =>
-        apiJson<EmailTemplate>(
-          `/admin/email/templates/${encodeURIComponent(key)}${q}`,
-        ),
-      ),
-    );
-    const next: Partial<Record<EmailTemplateKey, EmailTemplate>> = {};
-    allKeys.forEach((key, i) => {
-      next[key] = loaded[i];
-    });
-    setTemplates(next);
-  }, []);
-
-  function patchTemplate(
-    key: EmailTemplateKey,
-    patch: Partial<
-      Pick<EmailTemplate, 'subjectTemplate' | 'htmlBody' | 'textBody'>
-    >,
-  ) {
-    setTemplates((prev) => {
-      const tpl = prev[key];
-      if (!tpl) return prev;
-      return { ...prev, [key]: { ...tpl, ...patch } };
-    });
-  }
 
   const loadPipeline = useCallback(async () => {
     setPipelineLoading(true);
@@ -372,35 +210,6 @@ export default function EmailSettingsPage() {
     };
   }, [me, loadPolicy, loadPipeline, t, describeEmailError]);
 
-  useEffect(() => {
-    if (!me?.permissions.includes(PERMISSION_SLUGS.EMAIL_MANAGE_REMINDERS)) {
-      return;
-    }
-    let cancelled = false;
-    setTemplatesLoading(true);
-    void loadTemplates(editTemplateLocale)
-      .catch((err) => {
-        if (cancelled) return;
-        if (
-          err instanceof ApiError &&
-          err.code === 'EMAIL_SERVICE_UNAVAILABLE'
-        ) {
-          return;
-        }
-        showApiError(err, t('loadFailed'), { id: 'email-settings-templates' });
-      })
-      .finally(() => {
-        if (!cancelled) setTemplatesLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [me, editTemplateLocale, loadTemplates, t, showApiError]);
-
-  useEffect(() => {
-    setEditTemplateLocale(locale === 'ar' ? 'ar' : 'en');
-  }, [locale]);
-
   async function savePolicy() {
     if (!policy) return;
     const n = parseInt(policyDays, 10);
@@ -423,7 +232,7 @@ export default function EmailSettingsPage() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         toast.error(t('conflict'), { id: 'email-settings-conflict' });
-        await loadTemplates(editTemplateLocale).catch(() => undefined);
+        await loadPolicy().catch(() => undefined);
       } else {
         showApiError(err, t('loadFailed'), {
           id: 'email-settings-policy-save',
@@ -433,185 +242,6 @@ export default function EmailSettingsPage() {
       setBusyPolicy(false);
     }
   }
-
-  async function saveTemplate(key: EmailTemplateKey) {
-    const tpl = templates[key];
-    if (!tpl) return;
-    setBusyTemplateKey(key);
-    try {
-      const next = await apiJson<EmailTemplate>(
-        `/admin/email/templates/${encodeURIComponent(key)}?locale=${encodeURIComponent(editTemplateLocale)}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            subjectTemplate: tpl.subjectTemplate,
-            htmlBody: tpl.htmlBody,
-            textBody: tpl.textBody,
-            expectedUpdatedAt: tpl.updatedAt,
-          }),
-        },
-      );
-      setTemplates((prev) => ({ ...prev, [key]: next }));
-      toast.success(t('templateSaved'));
-      void triggerPreview(key);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        toast.error(t('conflict'), { id: 'email-settings-conflict' });
-        await loadTemplates(editTemplateLocale).catch(() => undefined);
-      } else {
-        showApiError(err, t('loadFailed'), {
-          id: `email-settings-template-${key}`,
-        });
-      }
-    } finally {
-      setBusyTemplateKey(null);
-    }
-  }
-
-  const triggerPreview = useCallback(
-    async (key: EmailTemplateKey = selectedTemplateKey) => {
-      setPreviewLoading(true);
-      setPreviewData(null);
-      try {
-        const isOverdue = key === 'reminder-due' ? previewOverdue : undefined;
-        const body =
-          key === 'reminder-due' && typeof isOverdue === 'boolean'
-            ? JSON.stringify({ isOverdue })
-            : '{}';
-        const q = `?locale=${encodeURIComponent(editTemplateLocale)}`;
-        const res = await apiJson<{
-          subject: string;
-          html: string;
-          text: string;
-        }>(`/admin/email/templates/${encodeURIComponent(key)}/preview${q}`, {
-          method: 'POST',
-          body,
-        });
-        setPreviewData(res);
-      } catch (err) {
-        showApiError(err, t('previewFailed'), { id: 'email-settings-preview' });
-      } finally {
-        setPreviewLoading(false);
-      }
-    },
-    [selectedTemplateKey, editTemplateLocale, previewOverdue, showApiError, t],
-  );
-
-  useEffect(() => {
-    if (
-      activeTab === 'templates' &&
-      me?.permissions.includes(PERMISSION_SLUGS.EMAIL_MANAGE_REMINDERS)
-    ) {
-      void triggerPreview(selectedTemplateKey);
-    }
-  }, [
-    selectedTemplateKey,
-    editTemplateLocale,
-    previewOverdue,
-    activeTab,
-    triggerPreview,
-    me,
-  ]);
-
-  const handleCopyVar = (variable: string) => {
-    navigator.clipboard.writeText(`{{${variable}}}`);
-    setCopiedVar(variable);
-    toast.success(`Copied {{${variable}}} to clipboard!`);
-    setTimeout(() => setCopiedVar(null), 2000);
-  };
-
-  const TEMPLATE_VARIABLES: Record<EmailTemplateKey, string[]> = {
-    'reviewer-invited': [
-      'reviewerDisplayName',
-      'submissionTitle',
-      'acceptUrl',
-      'declineUrl',
-    ],
-    'reminder-due': [
-      'reviewerDisplayName',
-      'submissionTitle',
-      'assignmentUrl',
-      'dueAt',
-      'isOverdue',
-    ],
-    'submission-submitted': [
-      'editorDisplayName',
-      'authorDisplayName',
-      'submissionTitle',
-      'isResubmission',
-      'editorQueueUrl',
-    ],
-    'submission-decision': [
-      'authorDisplayName',
-      'submissionTitle',
-      'submissionUrl',
-      'decidedByDisplayName',
-      'messageForAuthor',
-      'hasMessageForAuthor',
-      'isAccepted',
-      'isRejected',
-      'isRevisionsRequested',
-    ],
-    'submission-under-review': [
-      'authorDisplayName',
-      'submissionTitle',
-      'submissionUrl',
-      'initiatedByDisplayName',
-      'trigger',
-      'isEditorTrigger',
-      'isReviewerAcceptTrigger',
-    ],
-    'submission-published': [
-      'authorDisplayName',
-      'submissionTitle',
-      'publicationUrl',
-    ],
-    'review-submitted': [
-      'editorDisplayName',
-      'reviewerDisplayName',
-      'submissionTitle',
-      'submissionUrl',
-    ],
-    'review-invitation-accepted': [
-      'editorDisplayName',
-      'reviewerDisplayName',
-      'submissionTitle',
-      'submissionUrl',
-    ],
-    'review-invitation-declined': [
-      'editorDisplayName',
-      'reviewerDisplayName',
-      'submissionTitle',
-      'submissionUrl',
-    ],
-    'role-invitation': [
-      'inviteeDisplayName',
-      'invitedByDisplayName',
-      'roleLabel',
-      'dashboardUrl',
-    ],
-    'copyedit-assigned': [
-      'copyeditorDisplayName',
-      'submissionTitle',
-      'workbenchUrl',
-      'assignedByDisplayName',
-    ],
-    'copyedit-queries-sent': [
-      'authorDisplayName',
-      'copyeditorDisplayName',
-      'submissionTitle',
-      'round',
-      'noteExcerpt',
-      'submissionUrl',
-    ],
-    'copyedit-author-ready': [
-      'copyeditorDisplayName',
-      'authorDisplayName',
-      'submissionTitle',
-      'round',
-      'workbenchUrl',
-    ],
-  };
 
   if (error && !policy) {
     return (
@@ -630,9 +260,6 @@ export default function EmailSettingsPage() {
               setError(null);
               void Promise.all([
                 loadPolicy().catch((err) => {
-                  setError(describeEmailError(err, t('loadFailed')));
-                }),
-                loadTemplates(editTemplateLocale).catch((err) => {
                   setError(describeEmailError(err, t('loadFailed')));
                 }),
                 loadPipeline(),
@@ -728,7 +355,7 @@ export default function EmailSettingsPage() {
           }`}
         >
           <Mail className="size-4" strokeWidth={2} aria-hidden />
-          {t('templatesReviewSection')}
+          {t('templatesTab')}
         </button>
       </div>
 
@@ -1322,463 +949,8 @@ export default function EmailSettingsPage() {
       )}
 
       {/* Tab 3: Template Workspace split-pane */}
-      {activeTab === 'templates' && (
-        <div className="grid gap-8 lg:grid-cols-12 animate-fadeIn items-start">
-          {/* Left Column: Sidebar selection (3 cols) */}
-          <div className="lg:col-span-3 space-y-4 max-h-[calc(100vh-220px)] overflow-y-auto pr-1">
-            {/* Template Language Selector Card */}
-            <div className="p-3 bg-surface/50 border border-border/60 rounded-xl space-y-2 shadow-sm">
-              <span className="text-[10px] font-bold text-ink/60 uppercase tracking-wider block">
-                {t('templateLocale')}
-              </span>
-              <div className="grid grid-cols-2 rounded-lg border border-border/80 p-0.5 bg-paper/60">
-                <button
-                  type="button"
-                  disabled={templatesLoading}
-                  onClick={() => setEditTemplateLocale('en')}
-                  className={`rounded-md py-1.5 text-xs font-semibold transition cursor-pointer ${
-                    editTemplateLocale === 'en'
-                      ? 'bg-accent text-white shadow-sm'
-                      : 'text-ink/75 hover:bg-ink/5'
-                  }`}
-                >
-                  English
-                </button>
-                <button
-                  type="button"
-                  disabled={templatesLoading}
-                  onClick={() => setEditTemplateLocale('ar')}
-                  className={`rounded-md py-1.5 text-xs font-semibold transition cursor-pointer ${
-                    editTemplateLocale === 'ar'
-                      ? 'bg-accent text-white shadow-sm'
-                      : 'text-ink/75 hover:bg-ink/5'
-                  }`}
-                >
-                  العربية
-                </button>
-              </div>
-            </div>
-
-            {/* Sidebar list items — collapsible by category */}
-            <Accordion
-              type="multiple"
-              defaultValue={[
-                'review',
-                'workflow',
-                'review-editor',
-                'role',
-                'copyedit',
-              ]}
-            >
-              {(
-                [
-                  {
-                    value: 'review',
-                    label: t('templatesReviewSection'),
-                    keys: REVIEW_TEMPLATE_KEYS,
-                    accent: 'text-accent',
-                    dot: 'bg-accent/40',
-                    activeBorder: 'border-accent',
-                    activeText: 'text-accent',
-                  },
-                  {
-                    value: 'workflow',
-                    label: t('templatesWorkflowSection'),
-                    keys: WORKFLOW_TEMPLATE_KEYS,
-                    accent: 'text-accent-2',
-                    dot: 'bg-accent-2/40',
-                    activeBorder: 'border-accent-2',
-                    activeText: 'text-accent-2',
-                  },
-                  {
-                    value: 'review-editor',
-                    label: t('templatesReviewEditorSection'),
-                    keys: REVIEW_EDITOR_TEMPLATE_KEYS,
-                    accent: 'text-accent-2',
-                    dot: 'bg-accent-2/40',
-                    activeBorder: 'border-accent-2',
-                    activeText: 'text-accent-2',
-                  },
-                  {
-                    value: 'role',
-                    label: t('templatesRoleSection'),
-                    keys: ROLE_TEMPLATE_KEYS,
-                    accent: 'text-accent',
-                    dot: 'bg-accent/40',
-                    activeBorder: 'border-accent',
-                    activeText: 'text-accent',
-                  },
-                  {
-                    value: 'copyedit',
-                    label: t('templatesCopyeditSection'),
-                    keys: COPYEDIT_TEMPLATE_KEYS,
-                    accent: 'text-accent',
-                    dot: 'bg-accent/40',
-                    activeBorder: 'border-accent',
-                    activeText: 'text-accent',
-                  },
-                ] as const
-              ).map((group) => (
-                <AccordionItem key={group.value} value={group.value}>
-                  <AccordionTrigger
-                    className={`text-[10px] font-bold uppercase tracking-widest px-2 ${group.accent}`}
-                  >
-                    {group.label}
-                  </AccordionTrigger>
-                  <AccordionContent>
-                    <div className="space-y-1 px-0">
-                      {(group.keys as readonly EmailTemplateKey[]).map(
-                        (key) => {
-                          const meta = TEMPLATE_I18N[key];
-                          const isSelected = selectedTemplateKey === key;
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              disabled={templatesLoading}
-                              onClick={() => setSelectedTemplateKey(key)}
-                              className={`w-full text-left px-3 py-2.5 rounded-lg text-xs font-semibold transition-all duration-200 border flex items-center justify-between cursor-pointer ${
-                                isSelected
-                                  ? `bg-surface ${group.activeBorder} shadow-sm ${group.activeText}`
-                                  : 'bg-surface/35 border-transparent text-ink/80 hover:bg-ink/5 hover:text-ink'
-                              }`}
-                            >
-                              <span className="truncate">{t(meta.title)}</span>
-                              <span
-                                className={`size-1.5 rounded-full ${group.dot}`}
-                              />
-                            </button>
-                          );
-                        },
-                      )}
-                    </div>
-                  </AccordionContent>
-                </AccordionItem>
-              ))}
-            </Accordion>
-          </div>
-
-          {/* Right Components: Workspace Editor (5 cols) & Live Preview (4 cols) */}
-          {(() => {
-            const activeTemplate = templates[selectedTemplateKey];
-            const activeMeta = TEMPLATE_I18N[selectedTemplateKey];
-            const variables = TEMPLATE_VARIABLES[selectedTemplateKey] || [];
-
-            if (templatesLoading) {
-              return (
-                <div className="lg:col-span-9 flex flex-col items-center justify-center p-24 bg-surface/30 rounded-2xl border border-border/60">
-                  <Spinner size="lg" aria-label={t('templatesLoading')} />
-                  <p className="mt-4 text-xs font-semibold text-ink/50">
-                    {t('templatesLoading')}
-                  </p>
-                </div>
-              );
-            }
-
-            if (!activeTemplate) {
-              return (
-                <div className="lg:col-span-9 flex items-center justify-center p-12 text-ink/50 text-xs">
-                  No active template loaded.
-                </div>
-              );
-            }
-
-            return (
-              <>
-                {/* Center Column: Editor Panel (5 cols) */}
-                <div className="lg:col-span-5 space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-surface/50 p-6 shadow-sm space-y-5">
-                    <div>
-                      <h3 className="text-lg font-semibold text-ink">
-                        {t(activeMeta.title)}
-                      </h3>
-                      <p className="text-[10px] text-ink/50 mt-1 uppercase font-bold tracking-wider">
-                        Language: {editTemplateLocale} · Edit Session
-                      </p>
-                    </div>
-
-                    {/* Subject Line */}
-                    <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
-                      <span>{t('subject')}</span>
-                      <input
-                        dir="ltr"
-                        value={activeTemplate.subjectTemplate}
-                        onChange={(e) =>
-                          patchTemplate(selectedTemplateKey, {
-                            subjectTemplate: e.target.value,
-                          })
-                        }
-                        className="rounded-lg border border-border/80 bg-paper px-3 py-2.5 font-mono text-xs text-ink focus:ring-1 focus:ring-accent focus:border-accent"
-                      />
-                    </label>
-
-                    {/* Body Editors with tabs */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between border-b border-border/80 pb-1.5">
-                        <span className="text-xs font-bold text-ink">
-                          Body Templates
-                        </span>
-                        <div className="flex border border-border/80 rounded-md p-0.5 bg-paper/60 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => setEditorMode('html')}
-                            className={`px-3 py-1 rounded-sm font-semibold transition cursor-pointer ${
-                              editorMode === 'html'
-                                ? 'bg-surface shadow-sm text-accent'
-                                : 'text-ink/65 hover:text-ink'
-                            }`}
-                          >
-                            HTML Body
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditorMode('text')}
-                            className={`px-3 py-1 rounded-sm font-semibold transition cursor-pointer ${
-                              editorMode === 'text'
-                                ? 'bg-surface shadow-sm text-accent'
-                                : 'text-ink/65 hover:text-ink'
-                            }`}
-                          >
-                            Plain Text
-                          </button>
-                        </div>
-                      </div>
-
-                      {editorMode === 'html' ? (
-                        <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
-                          <span className="sr-only">{t('htmlBody')}</span>
-                          <textarea
-                            dir="ltr"
-                            value={activeTemplate.htmlBody}
-                            onChange={(e) =>
-                              patchTemplate(selectedTemplateKey, {
-                                htmlBody: e.target.value,
-                              })
-                            }
-                            rows={12}
-                            className="rounded-lg border border-border/80 bg-paper px-3 py-2.5 font-mono text-xs text-ink focus:ring-1 focus:ring-accent focus:border-accent resize-y min-h-[250px] leading-normal"
-                          />
-                        </label>
-                      ) : (
-                        <label className="flex flex-col gap-1.5 text-xs font-semibold text-ink">
-                          <span className="sr-only">{t('textBody')}</span>
-                          <textarea
-                            dir="ltr"
-                            value={activeTemplate.textBody}
-                            onChange={(e) =>
-                              patchTemplate(selectedTemplateKey, {
-                                textBody: e.target.value,
-                              })
-                            }
-                            rows={12}
-                            className="rounded-lg border border-border/80 bg-paper px-3 py-2.5 font-mono text-xs text-ink focus:ring-1 focus:ring-accent focus:border-accent resize-y min-h-[250px] leading-normal"
-                          />
-                        </label>
-                      )}
-                    </div>
-
-                    {/* Copyable pill helpers */}
-                    <div className="space-y-2 border-t border-border/60 pt-4">
-                      <span className="text-[10px] font-bold text-ink/60 uppercase tracking-wider block">
-                        Template Variables (Click to copy)
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {variables.map((variable) => {
-                          const isCopied = copiedVar === variable;
-                          return (
-                            <button
-                              key={variable}
-                              type="button"
-                              onClick={() => handleCopyVar(variable)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-mono border transition cursor-pointer ${
-                                isCopied
-                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-900/50 dark:text-emerald-400'
-                                  : 'bg-surface border-border/80 text-ink hover:border-accent/40 hover:text-accent'
-                              }`}
-                            >
-                              {isCopied ? (
-                                <>
-                                  <Check
-                                    className="size-2.5"
-                                    strokeWidth={3}
-                                    aria-hidden
-                                  />
-                                  Copied
-                                </>
-                              ) : (
-                                `{{${variable}}}`
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Actions footer */}
-                    <div className="flex items-center gap-3 border-t border-border/60 pt-4">
-                      <button
-                        type="button"
-                        disabled={busyTemplateKey === selectedTemplateKey}
-                        onClick={() => void saveTemplate(selectedTemplateKey)}
-                        className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-accent/90 transition-all duration-150 disabled:opacity-50 cursor-pointer"
-                      >
-                        {busyTemplateKey === selectedTemplateKey ? (
-                          <Spinner
-                            size="sm"
-                            className="border-ink/30 border-t-white"
-                          />
-                        ) : (
-                          <>
-                            <Check
-                              className="size-3.5"
-                              strokeWidth={2.5}
-                              aria-hidden
-                            />
-                            {t('saveTemplate')}
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={previewLoading}
-                        onClick={() => void triggerPreview(selectedTemplateKey)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border/80 bg-paper px-4 py-2.5 text-xs font-bold text-ink hover:bg-ink/5 transition-all duration-150 cursor-pointer"
-                      >
-                        {previewLoading ? (
-                          <Spinner size="sm" />
-                        ) : (
-                          <>
-                            <RotateCw
-                              className="size-3.5 text-ink/60"
-                              strokeWidth={2}
-                              aria-hidden
-                            />
-                            Refresh
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right Column: macOS Mail Client Mockup Preview (4 cols) */}
-                <div className="lg:col-span-4 space-y-4">
-                  <div className="rounded-2xl border border-border/80 overflow-hidden shadow-lg bg-surface/80 backdrop-blur flex flex-col min-h-[480px]">
-                    {/* Window bar */}
-                    <div className="bg-[#1e2430] border-b border-[#2e3440] px-4 py-3 flex items-center justify-between">
-                      <div className="flex items-center space-x-1.5">
-                        <span className="size-2.5 rounded-full bg-[#ff5f56]" />
-                        <span className="size-2.5 rounded-full bg-[#ffbd2e]" />
-                        <span className="size-2.5 rounded-full bg-[#27c93f]" />
-                      </div>
-                      <span className="text-[10px] font-sans font-bold text-[#b4be82] tracking-wider uppercase">
-                        Email Client Mockup
-                      </span>
-                      <span className="w-10" />
-                    </div>
-
-                    {/* Email Headers */}
-                    <div className="bg-surface/30 p-4 border-b border-border/60 text-xs font-sans space-y-1.5">
-                      <div className="flex text-ink/50">
-                        <span className="w-12 font-bold uppercase tracking-wider text-[10px]">
-                          From:
-                        </span>
-                        <span className="text-ink/80 font-semibold font-mono">
-                          Damascus University Journal
-                          &lt;noreply@journal.damascus-university.edu.sy&gt;
-                        </span>
-                      </div>
-                      <div className="flex text-ink/50">
-                        <span className="w-12 font-bold uppercase tracking-wider text-[10px]">
-                          To:
-                        </span>
-                        <span className="text-ink/80 font-semibold">
-                          Recipient &lt;user@domain.org&gt;
-                        </span>
-                      </div>
-                      <div className="flex text-ink/50 items-start">
-                        <span className="w-12 font-bold uppercase tracking-wider text-[10px] mt-0.5">
-                          Subject:
-                        </span>
-                        <span className="text-ink font-bold flex-1">
-                          {previewLoading ? (
-                            <span className="text-ink/30 italic animate-pulse">
-                              Compiling subject...
-                            </span>
-                          ) : previewData ? (
-                            previewData.subject
-                          ) : (
-                            'No subject compiled.'
-                          )}
-                        </span>
-                      </div>
-
-                      {/* Overdue Branch switcher for due soon vs overdue */}
-                      {selectedTemplateKey === 'reminder-due' &&
-                        activeMeta.showOverduePreview && (
-                          <div className="flex items-center justify-between border-t border-border/40 pt-2 mt-2">
-                            <span className="text-[10px] font-bold text-accent uppercase tracking-wider">
-                              Previewing Branch:{' '}
-                              {previewOverdue ? 'Overdue' : 'Due Soon'}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={previewLoading}
-                              onClick={() => setPreviewOverdue((prev) => !prev)}
-                              className="px-2.5 py-0.5 rounded text-[9px] font-bold bg-accent/15 text-accent hover:bg-accent/25 transition cursor-pointer"
-                            >
-                              Toggle Branch
-                            </button>
-                          </div>
-                        )}
-                    </div>
-
-                    {/* Email body preview inside safe iframe sandbox */}
-                    <div className="flex-1 bg-white dark:bg-[#121118] p-4 overflow-y-auto text-xs min-h-[300px] flex flex-col">
-                      {previewLoading ? (
-                        <div className="flex-1 flex flex-col items-center justify-center text-ink/40 text-xs italic gap-2 py-10">
-                          <Spinner size="sm" />
-                          <span>Rendering template compiler...</span>
-                        </div>
-                      ) : previewData ? (
-                        editorMode === 'html' ? (
-                          <iframe
-                            srcDoc={previewData.html}
-                            title="Live HTML Render"
-                            sandbox="allow-same-origin"
-                            className="w-full flex-1 border-0 min-h-[280px]"
-                          />
-                        ) : (
-                          <pre
-                            dir="ltr"
-                            className="w-full flex-1 whitespace-pre-wrap font-mono text-[11px] text-ink leading-relaxed"
-                          >
-                            {previewData.text}
-                          </pre>
-                        )
-                      ) : (
-                        <div className="flex-1 flex flex-col items-center justify-center text-ink/40 text-center space-y-1.5 py-12">
-                          <Mail
-                            className="size-8 text-ink/20"
-                            strokeWidth={1.5}
-                            aria-hidden
-                          />
-                          <p className="font-semibold text-xs text-ink/55">
-                            No compiled preview.
-                          </p>
-                          <p className="text-[10px] text-ink/40 max-w-[180px]">
-                            Change selection or click Refresh to fetch
-                            compilation sample.
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </>
-            );
-          })()}
-        </div>
+      {me?.permissions.includes(PERMISSION_SLUGS.EMAIL_MANAGE_REMINDERS) && (
+        <EmailTemplateWorkspace active={activeTab === 'templates'} />
       )}
     </main>
   );

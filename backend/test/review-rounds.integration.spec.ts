@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -148,6 +149,7 @@ type FileRef = { id: string; originalName: string };
             },
           ],
           originalityConfirmed: true,
+          fundingStatement: 'No external funding',
           conflictOfInterestStatement: 'None declared',
           ethicalApprovalReference: 'N/A',
           aiUsageStatement: 'None declared',

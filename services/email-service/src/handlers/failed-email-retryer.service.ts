@@ -14,6 +14,7 @@ import {
 import { Reminder } from '../reminders/reminder.entity';
 
 const BATCH_SIZE = 20;
+const RETRY_CLAIM_LEASE_MS = 10 * 60 * 1000;
 
 type FailedRow = {
   id: string;
@@ -78,7 +79,7 @@ export class FailedEmailRetryerService {
     // window after 10 minutes with its original retry_count unchanged.
     const raw = (await this.dataSource.query(
       `UPDATE "email"."email_log"
-          SET "next_retry_at" = now() + interval '10 minutes'
+          SET "next_retry_at" = now() + ($3::int * interval '1 millisecond')
         WHERE "id" IN (
           SELECT "id"
             FROM "email"."email_log"
@@ -101,7 +102,7 @@ export class FailedEmailRetryerService {
           "rendered_text",
           "retry_count",
           ("context" ->> 'reminderId') AS reminder_id`,
-      [MAX_RETRY_COUNT, BATCH_SIZE],
+      [MAX_RETRY_COUNT, BATCH_SIZE, RETRY_CLAIM_LEASE_MS],
     )) as FailedRow[] | [FailedRow[], number];
     // TypeORM's Postgres driver returns UPDATE ... RETURNING as [rows, rowCount].
     if (Array.isArray(raw[0]) && typeof raw[1] === 'number') {

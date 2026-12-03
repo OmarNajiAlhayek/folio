@@ -182,11 +182,11 @@ export const submissionMetadataPatchSchema = z
     articleType: articleTypeFromForm,
     keywords: optionalTrimmedMax(800),
     keywordsAr: optionalTrimmedMax(800),
-    fundingStatement: optionalTrimmedMax(8000),
-    conflictOfInterestStatement: optionalTrimmedMax(8000),
-    ethicalApprovalReference: optionalTrimmedMax(2000),
+    fundingStatement: z.string().trim().max(8000).optional(),
+    conflictOfInterestStatement: z.string().trim().max(8000).optional(),
+    ethicalApprovalReference: z.string().trim().max(2000).optional(),
     originalityConfirmed: z.boolean(),
-    aiUsageStatement: optionalTrimmedMax(4000),
+    aiUsageStatement: z.string().trim().max(4000).optional(),
     contributors: z.array(contributorRowSchema).min(1),
   })
   .superRefine((data, ctx) => {

@@ -7,6 +7,7 @@ import {
   journalSlugOrFallback,
   type SeededPress,
 } from '../journals/seed-journals';
+import { SAMPLE_AUTHOR } from './accounts';
 
 /** Journal slugs the dev samples are filed under. */
 export const SAMPLE_JOURNAL_DEFAULT = 'econj';
@@ -38,64 +39,80 @@ export const SAMPLE_PUBLISHED_MEDICAL_TITLE = `${SAMPLE_TITLE_PREFIX} Research E
 export const SAMPLE_DRAFT_META = {
   titleAr: 'قياس كفايات التعلم الرقمي لدى طلاب المرحلة الجامعية',
   abstractAr:
-    'تهدف الدراسة إلى بناء مقياس لكفايات التعلم الرقمي واختبار أثر التغذية الراجعة الفورية على التحصيل في مقررات التعليم العالي. تُطبَّق أدوات استبانة وتحليل عاملي على عينة من 240 طالباً وطالبة في جامعتين خلال الفصل الدراسي 2024–2025.',
+    'تهدف الدراسة إلى بناء مقياس لكفايات التعلم الرقمي واختبار علاقته بالتحصيل في مقررات التعليم العالي. تتضمن الخطة تطبيق استبانة على 240 طالباً وطالبة في جامعتين سوريتين خلال العام الدراسي 2024–2025، واستخدام التحليل العاملي الاستكشافي للتحقق من بنية المقياس.',
   keywords:
-    'digital learning, higher education, assessment, psychology, motivation',
-  keywordsAr: 'تعلم رقمي, تعليم عال, قياس, تحفيز, علم نفس',
+    'digital learning, higher education, scale development, factor analysis, academic achievement',
+  keywordsAr:
+    'التعلم الرقمي, التعليم العالي, بناء المقاييس, التحليل العاملي, التحصيل الأكاديمي',
+  ethicalApprovalReference:
+    'تُستكمل موافقة لجنة أخلاقيات البحث قبل توزيع الاستبانة. تتضمن خطة الدراسة موافقة خطية ومشاركة طوعية.',
 } as const;
 
 /** Overlaps published open-access sample for corpus-similarity demos. */
 export const SAMPLE_QUEUE_META = {
   titleAr: 'سياسات الوصول المفتوح في المجلات المحكّمة العربية: دراسة مقارنة',
   abstractAr:
-    'يحلل البحث أثر سياسات الوصول المفتوح والنشر الرقمي على انتشار المعرفة الاقتصادية في المجلات العربية، ويقارن نماذج التمويل والرسوم بين عشر مجلات محكّمة خلال 2020–2024. تُستخلص توصيات لتوسيع الوصول دون الإضرار باستدامة النشر الأكاديمي.',
+    'تحلل الدراسة سياسات الإتاحة ورسوم معالجة المقالات في عشر مجلات عربية محكّمة تنشر أبحاثاً اقتصادية خلال الفترة 2020–2024. استندت المقارنة إلى تعليمات النشر وأرشيف الأعداد، وأظهرت أن ست مجلات تتيح النص الكامل فور صدوره دون رسوم على المؤلف. وتوصي الدراسة بإعلان شروط إعادة الاستخدام والإعفاء من الرسوم في صفحات موحدة.',
   keywords:
     'open access, digital publishing, economics, arabic journals, policy',
-  keywordsAr: 'وصول مفتوح, نشر رقمي, اقتصاد, مجلات عربية, سياسات',
+  keywordsAr:
+    'الوصول المفتوح, النشر الرقمي, اقتصاد المعرفة, الدوريات العربية, رسوم النشر',
+} as const;
+
+export const SAMPLE_INVITE_PENDING_META = {
+  ...SAMPLE_QUEUE_META,
+  titleAr: 'إتاحة المقالات وإعادة استخدامها في المجلات العربية المحكّمة',
+  abstractAr:
+    'تفحص الدراسة شروط إتاحة النص الكامل وإعادة استخدام المقالات في عشر مجلات عربية محكّمة خلال الفترة 2020–2024. قارنت الدراسة التراخيص الظاهرة في صفحات المقالات بتعليمات النشر، ووجدت أن وضوح شروط إعادة الاستخدام يختلف حتى بين الدوريات التي تتيح التنزيل مجاناً.',
 } as const;
 
 export const SAMPLE_REVIEW_META = {
   ...SAMPLE_QUEUE_META,
   titleAr: 'أطر سياسات النشر الرقمي والوصول المفتوح في المجلات العلمية العربية',
   abstractAr:
-    'يحلل البحث أطر سياسات الوصول المفتوح والنشر الرقمي التي تعتمدها المجلات العلمية العربية، ويقيّم أثرها في انتشار المعرفة، ويقارن نماذج استدامة النشر بين المجلات المحكّمة الإقليمية والدولية.',
+    'تقارن الدراسة أطر النشر الرقمي في ثماني مجلات عربية وست مجلات دولية، بالتركيز على تمويل التحرير والأرشفة الرقمية وشروط الوصول المفتوح. ويشير تحليل سياسات الدوريات إلى أن الدعم المؤسسي يسهّل الإتاحة المجانية، فيما يظل الإفصاح عن تكاليف النشر محدوداً.',
 } as const;
 
 export const SAMPLE_COMPLETED_META = {
   titleAr: 'حماية البيانات الشخصية في التشريعات العربية المعاصرة',
   abstractAr:
-    'تستعرض الدراسة أحكام حماية البيانات الشخصية في تشريعات مختارة من العالم العربي وتقارنها بمبادئ اللائحة العامة لحماية البيانات. يركز التحليل على موافقة صاحب البيانات، نقل البيانات عبر الحدود، ومسؤولية المراقب، مع توصيات لتقريب الأطر الوطنية.',
+    'تقارن الدراسة أحكام الموافقة ونقل البيانات عبر الحدود ومسؤولية المتحكم في تشريعات ثلاث دول عربية بمبادئ اللائحة الأوروبية العامة لحماية البيانات. ويبرز التحليل تبايناً في شروط نقل البيانات، ويوصي بتوضيح الضمانات التعاقدية وآليات الاعتراض على معالجة البيانات.',
   keywords:
     'privacy law, data protection, legislation, compliance, arab region',
-  keywordsAr: 'خصوصية, حماية بيانات, تشريع, امتثال, قانون',
+  keywordsAr:
+    'الخصوصية, حماية البيانات الشخصية, القانون المقارن, الامتثال, نقل البيانات عبر الحدود',
 } as const;
 
 export const SAMPLE_REVISIONS_META = {
   titleAr: 'تأثير التغذية الراجعة الفورية على أداء الطلاب في الفصول الكبيرة',
   abstractAr:
-    'تختبر الدراسة تجريبياً برنامج تغذية راجعة فورية عبر منصة تعلم إلكتروني في مقرر مقدمة الإحصاء. وتقارن نتائج الاختبارات القصيرة والمشروع النهائي بين مجموعتين، وتحلل انطباعات الطلاب عن وضوح التعليمات.',
+    'تقيّم الدراسة أثر التغذية الراجعة الفورية في مقرر جامعي تمهيدي في الإحصاء. شملت المقارنة 118 طالباً وطالبة في شعبتين دراسيتين على مدى ثمانية أسابيع. ظهر فرق لصالح شعبة التغذية الراجعة الفورية في الاختبارات القصيرة، بينما تقاربت درجات المشروع النهائي.',
   keywords:
     'formative assessment, feedback, large classes, pedagogy, learning outcomes',
-  keywordsAr: 'تقويم, تغذية راجعة, تعليم, نتائج تعلم, منهجيات',
+  keywordsAr:
+    'التقويم التكويني, التغذية الراجعة, الشعب الكبيرة, تدريس الإحصاء, نواتج التعلم',
+  ethicalApprovalReference:
+    'موافقة لجنة أخلاقيات البحث بالكلية (EDU-2025-014). حُلّلت الدرجات بعد إزالة معرّفات المشاركين وبموافقتهم.',
 } as const;
 
 export const SAMPLE_COPYEDIT_META = {
   titleAr: 'تحسين كفاءة شبكات الاستشعار اللاسلكية في البيئات الصناعية',
   abstractAr:
-    'يقترح البحث بروتوكول توجيه موفر للطاقة لشبكات الاستشعار اللاسلكية في مصانع تعتمد إنترنت الأشياء. تُقارن المحاكاة زمن الاستجابة واستهلاك الطاقة مع بروتوكولات مرجعية على ثلاثة سيناريوهات حمل، مع مناقشة قابلية النشر في بيئات الضوضاء العالية.',
+    'يقترح البحث بروتوكولاً لاختيار مسار الإرسال استناداً إلى الطاقة المتبقية في العقد وجودة الوصلة. في محاكاة لشبكة من 60 عقدة استشعار ضمن ثلاثة مستويات من حمل البيانات، انخفض استهلاك الطاقة مقارنة بالتوجيه بأقصر مسار، مع زيادة طفيفة في زمن الاستجابة عند الحمل الأعلى.',
   keywords:
     'wireless sensor networks, industrial IoT, energy efficiency, routing, reliability',
-  keywordsAr: 'شبكات لاسلكية, استشعار, كفاءة طاقة, صناعة, موثوقية',
+  keywordsAr:
+    'شبكات الاستشعار اللاسلكية, إنترنت الأشياء الصناعي, كفاءة الطاقة, بروتوكولات التوجيه, موثوقية الاتصال',
 } as const;
 
 /** Arabic + keyword bundles for published-catalog samples (distinct embeddings). */
 export const SAMPLE_PUB1_META = {
   titleAr: 'سياسات النشر الرقمي والاقتصاد المعرفي في المجلات العربية',
   abstractAr:
-    'يستعرض هذا البحث أثر سياسات الوصول المفتوح على انتشار المعرفة الاقتصادية، ويقارن نماذج تمويل النشر بين المجلات المحكّمة العربية والدولية. تُستخدم منهجية تحليل وثائقي لعينة من سياسات النشر لدى عشر مجلات خلال 2020–2024.',
+    'حلّلت الدراسة تعليمات النشر وسجلات الأعداد في عشر مجلات عربية ودولية تنشر بحوثاً اقتصادية في الفترة 2020–2024. وميّزت بين الدوريات التي يغطي دعم الجامعة تكاليفها وتلك التي تعتمد على رسوم معالجة المقالات. ارتبط الدعم المؤسسي بإتاحة النص الكامل فور النشر دون رسوم على الباحثين.',
   keywords:
     'open access, digital publishing, economics, arabic journals, policy',
-  keywordsAr: 'وصول مفتوح, نشر رقمي, اقتصاد, مجلات عربية, سياسات',
+  keywordsAr: SAMPLE_QUEUE_META.keywordsAr,
 } as const;
 
 /** Near-duplicate of SAMPLE_PUB1_META for related-articles / semantic similarity demos. */
@@ -103,27 +120,32 @@ export const SAMPLE_PUB2_META = {
   titleAr:
     'سياسات الوصول المفتوح والاقتصاد المعرفي في المجلات العربية المحكّمة',
   abstractAr:
-    'يحلل هذا البحث أثر سياسات الوصول المفتوح على انتشار المعرفة الاقتصادية، ويقارن نماذج تمويل النشر بين المجلات المحكّمة العربية والدولية. تُطبَّق منهجية تحليل وثائقي على عينة من سياسات النشر لدى عشر مجلات خلال 2020–2024، مع توصيات لتوسيع الوصول دون الإضرار باستدامة النشر الأكاديمي.',
+    'تبحث الدراسة أثر سياسات الوصول المفتوح في تداول البحوث الاقتصادية المنشورة في عشر مجلات عربية محكّمة بين عامي 2020 و2024. قارنت الدراسة الرسوم وشروط الإتاحة ورخص إعادة الاستخدام، فوجدت أن إتاحة النص الكامل أكثر شيوعاً من التصريح برخصة واضحة. وتقترح نشر شروط الترخيص والإعفاء من الرسوم بجانب تعليمات المؤلفين.',
   keywords:
     'open access, digital publishing, economics, arabic journals, policy',
-  keywordsAr: 'وصول مفتوح, نشر رقمي, اقتصاد, مجلات عربية, سياسات',
+  keywordsAr: SAMPLE_QUEUE_META.keywordsAr,
 } as const;
 
 export const SAMPLE_PUB3_META = {
-  articleType: SubmissionArticleType.CASE_REPORT,
+  articleType: SubmissionArticleType.REVIEW_ARTICLE,
   titleAr: 'أخلاقيات البحوث السريرية ذات العينات الصغيرة',
   abstractAr:
-    'يناقش المقال تحديات الموافقة المستنيرة والسرية في الدراسات السريرية محدودة العينة، مع التركيز على سياقات المستشفيات التعليمية. يقدّم الباحثون توصيات عملية لمراجعات الأخلاقيات المؤسسية عند ضعف القدرة الإحصائية.',
+    'تراجع المقالة الإرشادات المنشورة بشأن الموافقة المستنيرة وسرية البيانات في الدراسات السريرية صغيرة العينة في المستشفيات التعليمية. وتوضح كيف قد يؤدي الجمع بين العمر والتشخيص النادر إلى كشف هوية المشارك، وتوصي بتجميع الفئات العمرية والحد من البيانات الفردية في الجداول المنشورة.',
   // Exactly five per language — `assertReadyForSubmit` rejects any other count.
   keywords:
     'clinical research, research ethics, small samples, IRB, informed consent',
   keywordsAr:
-    'بحوث سريرية, أخلاقيات, عينات صغيرة, لجان أخلاقيات, الموافقة المستنيرة',
+    'البحوث السريرية, أخلاقيات البحث, العينات الصغيرة, لجان الأخلاقيات, الموافقة المستنيرة',
 } as const;
 
 export type SampleMetaOverrides = Pick<
   CreateSubmissionDto,
-  'titleAr' | 'abstractAr' | 'keywords' | 'keywordsAr' | 'articleType'
+  | 'titleAr'
+  | 'abstractAr'
+  | 'keywords'
+  | 'keywordsAr'
+  | 'articleType'
+  | 'ethicalApprovalReference'
 >;
 
 /**
@@ -153,6 +175,7 @@ export function samplePublicationMetadata(
 /** Shared journal form fields; pair with a SAMPLE_*_META bundle for Arabic text. */
 export function sampleJournalMetadata(
   journalId: string,
+  author = SAMPLE_AUTHOR,
 ): Omit<
   CreateSubmissionDto,
   'title' | 'abstract' | 'titleAr' | 'abstractAr' | 'keywords' | 'keywordsAr'
@@ -162,20 +185,20 @@ export function sampleJournalMetadata(
     articleType: SubmissionArticleType.ORIGINAL_RESEARCH,
     contributors: [
       {
-        fullName: 'A. Researcher',
-        email: 'author@folio.dev',
-        affiliation: 'Faculty of Information Studies, Arab Open University',
+        fullName: author.displayName,
+        email: author.email,
+        affiliation: author.affiliation,
         sortOrder: 0,
         isCorresponding: true,
       },
     ],
-    fundingStatement:
-      'Supported by Research Grant AOF-2024-001, Arab Open University Research Fund.',
-    conflictOfInterestStatement: 'The authors declare no competing interests.',
-    ethicalApprovalReference: 'N/A — no human or animal subjects.',
+    fundingStatement: 'لم يتلقَّ البحث تمويلاً خارجياً.',
+    conflictOfInterestStatement: 'يصرّح المؤلف بعدم وجود تضارب في المصالح.',
+    ethicalApprovalReference:
+      'لا تنطبق الموافقة الأخلاقية. لا تشمل الدراسة مشاركين بشريين أو تجارب على الحيوانات.',
     originalityConfirmed: true,
     aiUsageStatement:
-      'Generative AI was not used to draft the manuscript or analyze data.',
+      'لم تُستخدم أدوات الذكاء الاصطناعي التوليدي في إعداد المخطوطة أو تحليل البيانات.',
   };
 }
 

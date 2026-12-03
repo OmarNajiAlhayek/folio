@@ -1,5 +1,6 @@
 /** Stable slugs — keep in sync with seed and frontend */
 export const PERMISSION_SLUGS = {
+  SEARCH_CURATE: 'search.curate',
   /** Create drafts, edit metadata/files, and submit manuscripts (author role only). */
   SUBMISSION_MANAGE_OWN: 'submission.manage_own',
   SUBMISSION_VIEW_EDITOR_QUEUE: 'submission.view_editor_queue',
@@ -28,12 +29,14 @@ export const PERMISSION_SLUGS = {
    */
   SUBMISSION_ASSIGN_SECTION_EDITOR: 'submission.assign_section_editor',
   /**
-   * Edit a journal's ISSNs and aims and scope. Journal-scoped: an editor edits
+   * Edit a journal's aims and scope and editorial board. Journal-scoped: an editor edits
    * journals they hold an `editor` membership in; a journal manager edits
    * journals they hold a `journal_manager` membership in. Enforced in
    * `JournalMetadataService`.
    */
   JOURNAL_EDIT_METADATA: 'journal.edit_metadata',
+  /** Edit print and electronic ISSNs site-wide or within journals the user manages or edits. */
+  JOURNAL_EDIT_ISSN: 'journal.edit_issn',
   /**
    * Edit a journal's registered Arabic and English titles — journal manager
    * only (Damascus University, 2026-09-14). Scholar and DOAJ match on the

@@ -10,6 +10,8 @@ import { ApiErrorState } from '@/components/api-error-state';
 import { getApiErrorKind } from '@/lib/api-error-message';
 import { redirectToLogin } from '@/lib/auth-redirect';
 import { useApiErrorMessages } from '@/lib/use-api-error-messages';
+import { PERMISSION_SLUGS } from '@/lib/permissions';
+import { useMe } from '@/lib/queries/auth';
 import { MultiSelect } from '@/components/ui/multi-select';
 import {
   EMPTY_STATE_CLS,
@@ -56,6 +58,7 @@ export default function EditorPage() {
   const [loading, setLoading] = useState(true);
   const { resolve: resolveApiError } = useApiErrorMessages();
   const tApi = useTranslations('ApiErrors');
+  const { data: me } = useMe();
 
   const loadList = useCallback(() => {
     setLoadError(null);
@@ -127,16 +130,17 @@ export default function EditorPage() {
         </div>
       </header>
 
-      {/* Tool links */}
-      <div className="mt-8 flex flex-wrap gap-3">
-        <Link
-          href="/journal-manager/search-curation"
-          className="inline-flex items-center gap-2 rounded-xl border border-ink/15 dark:border-white/15 bg-surface/80 px-4 py-2.5 text-sm font-semibold text-ink/80 transition-all duration-200 hover:border-accent/30 hover:text-accent hover:bg-accent/5"
-        >
-          <Search className="size-4 shrink-0" strokeWidth={2} aria-hidden />
-          {t('searchCuration')}
-        </Link>
-      </div>
+      {me?.permissions.includes(PERMISSION_SLUGS.SEARCH_CURATE) && (
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Link
+            href="/journal-manager/search-curation"
+            className="inline-flex items-center gap-2 rounded-xl border border-ink/15 dark:border-white/15 bg-surface/80 px-4 py-2.5 text-sm font-semibold text-ink/80 transition-all duration-200 hover:border-accent/30 hover:text-accent hover:bg-accent/5"
+          >
+            <Search className="size-4 shrink-0" strokeWidth={2} aria-hidden />
+            {t('searchCuration')}
+          </Link>
+        </div>
+      )}
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <div className="flex flex-wrap items-center gap-2 text-sm text-ink/80">

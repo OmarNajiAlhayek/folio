@@ -792,6 +792,7 @@ function SubmissionDetail() {
             | SubmitReadinessContributor[]
             | null,
           originalityConfirmed: fresh.originalityConfirmed,
+          fundingStatement: fresh.fundingStatement,
           conflictOfInterestStatement: fresh.conflictOfInterestStatement,
           ethicalApprovalReference: fresh.ethicalApprovalReference,
           aiUsageStatement: fresh.aiUsageStatement,
@@ -1221,8 +1222,7 @@ function SubmissionDetail() {
   const canManageOwn = canManageOwnSubmissions(me.permissions);
   const isEditorView = detail!.isEditorView;
   const canRecordDecision = sub.viewerCanRecordDecision === true;
-  const showCorpusSimilarity =
-    !isAuthor && (isEditorView || sub.status !== 'draft');
+  const showCorpusSimilarity = sub.viewerCanUseCorpusSimilarity === true;
   const canConfigureReview =
     isEditorView &&
     (me.permissions.includes(PERMISSION_SLUGS.SUBMISSION_CHANGE_STATUS) ||
@@ -1729,6 +1729,12 @@ function SubmissionDetail() {
       <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Column (Main Workspace) */}
         <div className="lg:col-span-8 space-y-6">
+          {showCorpusSimilarity && (
+            <CorpusSimilarityPanel
+              key={`similarity-${sub.slug}`}
+              slug={sub.slug}
+            />
+          )}
           {showMetadataReadonly && (
             <section
               className={`${cardRounded} border border-ink/10 dark:border-white/10 bg-surface shadow-xs ${contentPad} hover:border-accent/15 transition-colors duration-300`}
@@ -2091,31 +2097,6 @@ function SubmissionDetail() {
                   />
                 ))}
               </ul>
-            </section>
-          )}
-
-          {/* Editor actions */}
-          {isEditorView && (
-            <section className="rounded-xl border border-ink/10 dark:border-white/10 bg-surface p-6 shadow-xs space-y-4">
-              <h2 className="font-serif text-lg font-semibold text-ink">
-                {t('editorPanelTitle')}
-              </h2>
-              <p className="max-w-2xl text-sm leading-relaxed text-ink/70">
-                {t('editorPanelHint')}
-              </p>
-              <div className="pt-2">
-                {showCorpusSimilarity && (
-                  <CorpusSimilarityPanel slug={sub.slug} />
-                )}
-              </div>
-            </section>
-          )}
-
-          {showCorpusSimilarity && !isEditorView && (
-            <section
-              className={`${cardRounded} border border-ink/10 dark:border-white/10 bg-surface shadow-xs ${contentPad}`}
-            >
-              <CorpusSimilarityPanel slug={sub.slug} />
             </section>
           )}
 

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { Errors } from 'typesense';
 import { SearchService } from './search.service';
 import { TYPESENSE_CLIENT } from './typesense.client';
 import { Submission } from '../entities/submission.entity';
@@ -143,7 +144,7 @@ describe('SearchService', () => {
   describe('ensureCollection', () => {
     it('creates the collection when it does not exist', async () => {
       mocks.namedCollection.retrieve.mockRejectedValueOnce(
-        new Error('Not Found'),
+        new Errors.ObjectNotFound('Not Found'),
       );
       await service.ensureCollection();
       expect(mocks.rootCollections.create).toHaveBeenCalledTimes(1);
@@ -247,11 +248,13 @@ describe('SearchService', () => {
       expect(mocks.mockDocuments.delete).toHaveBeenCalled();
     });
 
-    it('logs a warning on failure without rethrowing', async () => {
+    it('propagates deletion failures so the sync can retry', async () => {
       mocks.mockDocuments.delete.mockRejectedValueOnce(
-        new Error('Typesense 404'),
+        new Error('Typesense unavailable'),
       );
-      await expect(service.deleteDocument('missing')).resolves.toBeUndefined();
+      await expect(service.deleteDocument('missing')).rejects.toThrow(
+        'Typesense unavailable',
+      );
     });
   });
 

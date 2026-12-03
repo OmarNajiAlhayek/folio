@@ -42,17 +42,19 @@ export const ROUTE_ACCESS_RULES: Array<{
     ],
   },
   {
-    // Editors-in-chief reach this too; the API narrows it to their journals.
     pattern: /^\/journal-manager\/journals(\/|$)/,
-    permissions: PERMISSION_SLUGS.JOURNAL_EDIT_METADATA,
+    permissions: [
+      PERMISSION_SLUGS.JOURNAL_EDIT_METADATA,
+      PERMISSION_SLUGS.JOURNAL_EDIT_ISSN,
+    ],
   },
   {
     pattern: /^\/journal-manager\/audit-log(\/|$)/,
     permissions: PERMISSION_SLUGS.AUDIT_LOG_VIEW,
   },
   {
-    pattern: /^\/journal-manager\/search-curation(\/|$)/,
-    permissions: PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
+    pattern: /^\/(?:journal-manager\/search-curation|editor\/search)(\/|$)/,
+    permissions: PERMISSION_SLUGS.SEARCH_CURATE,
   },
   {
     pattern: /^\/editor(\/|$)/,

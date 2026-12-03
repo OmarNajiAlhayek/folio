@@ -71,6 +71,7 @@ export const SUBMIT_READINESS_CODE_ORDER: SubmissionApiErrorCode[] = [
   'SUBMISSION_INCOMPLETE_CORRESPONDING',
   'SUBMISSION_INCOMPLETE_CONTRIBUTOR_FIELDS',
   'SUBMISSION_INCOMPLETE_ORIGINALITY',
+  'SUBMISSION_INCOMPLETE_FUNDING',
   'SUBMISSION_INCOMPLETE_COI',
   'SUBMISSION_INCOMPLETE_ETHICS',
   'SUBMISSION_INCOMPLETE_AI',
@@ -93,6 +94,7 @@ export type SubmitReadinessSubmission = {
   keywordsAr?: string | null;
   contributors?: SubmitReadinessContributor[] | null;
   originalityConfirmed?: boolean;
+  fundingStatement?: string | null;
   conflictOfInterestStatement?: string | null;
   ethicalApprovalReference?: string | null;
   aiUsageStatement?: string | null;
@@ -183,6 +185,9 @@ export function apiCodeToFieldErrors(
       break;
     case 'SUBMISSION_INCOMPLETE_ORIGINALITY':
       errors.add('originality');
+      break;
+    case 'SUBMISSION_INCOMPLETE_FUNDING':
+      errors.add('fundingStatement');
       break;
     case 'SUBMISSION_INCOMPLETE_COI':
       errors.add('coi');
@@ -291,6 +296,10 @@ export function collectSubmitReadinessErrors(input: SubmitReadinessInput): {
 
   if (!submission.originalityConfirmed) {
     push('SUBMISSION_INCOMPLETE_ORIGINALITY');
+  }
+
+  if (!submission.fundingStatement?.trim()) {
+    push('SUBMISSION_INCOMPLETE_FUNDING');
   }
 
   if (!submission.conflictOfInterestStatement?.trim()) {

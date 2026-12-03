@@ -1,10 +1,10 @@
+import { MIN_REVIEW_DUE_DAYS, REVIEW_DUE_SOON_LEAD_DAYS } from '@folio/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EmailReminderPolicyEntity } from '../entities/email-reminder-policy.entity';
 
-const MIN_REVIEW_DUE_DAYS = 4;
 const DEFAULT_REVIEW_DUE_DAYS = 21;
 
 /**
@@ -45,7 +45,7 @@ export class ReminderPolicyService {
     }
     const day = 24 * 60 * 60 * 1000;
     return {
-      dueSoonMs: (dueInDays - 3) * day,
+      dueSoonMs: (dueInDays - REVIEW_DUE_SOON_LEAD_DAYS) * day,
       overdueMs: (dueInDays + 1) * day,
     };
   }

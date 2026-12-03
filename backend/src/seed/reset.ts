@@ -7,6 +7,7 @@ import { ReviewAssignment } from '../entities/review-assignment.entity';
 import { Review } from '../entities/review.entity';
 import { SubmissionFile } from '../entities/submission-file.entity';
 import { Submission } from '../entities/submission.entity';
+import { assertNoDiscussionsBeforeReset } from './protect-discussions';
 import { SAMPLE_TITLE_PREFIX } from './sample-content';
 import { clearUploadFiles, uploadRoot } from './sample-files';
 
@@ -15,8 +16,9 @@ import { clearUploadFiles, uploadRoot } from './sample-files';
  * RBAC catalog (roles/permissions) is kept; RbacService re-upserts on startup.
  */
 export async function resetAllDevData(dataSource: DataSource): Promise<void> {
-  clearUploadFiles();
-  await dataSource.query(`
+  await dataSource.transaction(async (manager) => {
+    await assertNoDiscussionsBeforeReset(manager);
+    await manager.query(`
     TRUNCATE TABLE
       copyedit_notes,
       copyedit_assignments,
@@ -42,7 +44,9 @@ export async function resetAllDevData(dataSource: DataSource): Promise<void> {
       journal_memberships,
       journal_issues
     RESTART IDENTITY CASCADE
-  `);
+    `);
+  });
+  clearUploadFiles();
   console.log(
     'SEED_RESET_ALL: truncated users, submissions, notifications, uploads, and related rows',
   );
@@ -67,12 +71,45 @@ export async function resetSampleSubmissions(
     return;
   }
 
-  const fileRepo = dataSource.getRepository(SubmissionFile);
-  const files = await fileRepo.find({ where: { submissionId: In(ids) } });
-  await dataSource.query(
-    'DELETE FROM publication_approvals WHERE submission_id = ANY($1::uuid[])',
-    [ids],
-  );
+  const files = await dataSource.transaction(async (manager) => {
+    await assertNoDiscussionsBeforeReset(manager, ids);
+    const fileRepo = manager.getRepository(SubmissionFile);
+    const files = await fileRepo.find({ where: { submissionId: In(ids) } });
+    await manager.query(
+      'DELETE FROM publication_approvals WHERE submission_id = ANY($1::uuid[])',
+      [ids],
+    );
+    const assignmentRepo = manager.getRepository(ReviewAssignment);
+    const assignments = await assignmentRepo.find({
+      where: { submissionId: In(ids) },
+      select: ['id'],
+    });
+    const assignmentIds = assignments.map((a) => a.id);
+    if (assignmentIds.length > 0) {
+      await manager.getRepository(Review).delete({
+        assignmentId: In(assignmentIds),
+      });
+    }
+    await assignmentRepo.delete({ submissionId: In(ids) });
+
+    const copyeditAssignmentRepo = manager.getRepository(CopyeditAssignment);
+    const copyeditAssignments = await copyeditAssignmentRepo.find({
+      where: { submissionId: In(ids) },
+      select: ['id'],
+    });
+    const copyeditAssignmentIds = copyeditAssignments.map((a) => a.id);
+    if (copyeditAssignmentIds.length > 0) {
+      await manager.getRepository(CopyeditNote).delete({
+        assignmentId: In(copyeditAssignmentIds),
+      });
+    }
+    await copyeditAssignmentRepo.delete({ submissionId: In(ids) });
+
+    await fileRepo.delete({ submissionId: In(ids) });
+    await manager.getRepository(Submission).delete(ids);
+    return files;
+  });
+
   const root = uploadRoot();
   for (const f of files) {
     try {
@@ -82,33 +119,5 @@ export async function resetSampleSubmissions(
     }
   }
 
-  const assignmentRepo = dataSource.getRepository(ReviewAssignment);
-  const assignments = await assignmentRepo.find({
-    where: { submissionId: In(ids) },
-    select: ['id'],
-  });
-  const assignmentIds = assignments.map((a) => a.id);
-  if (assignmentIds.length > 0) {
-    await dataSource.getRepository(Review).delete({
-      assignmentId: In(assignmentIds),
-    });
-  }
-  await assignmentRepo.delete({ submissionId: In(ids) });
-
-  const copyeditAssignmentRepo = dataSource.getRepository(CopyeditAssignment);
-  const copyeditAssignments = await copyeditAssignmentRepo.find({
-    where: { submissionId: In(ids) },
-    select: ['id'],
-  });
-  const copyeditAssignmentIds = copyeditAssignments.map((a) => a.id);
-  if (copyeditAssignmentIds.length > 0) {
-    await dataSource.getRepository(CopyeditNote).delete({
-      assignmentId: In(copyeditAssignmentIds),
-    });
-  }
-  await copyeditAssignmentRepo.delete({ submissionId: In(ids) });
-
-  await fileRepo.delete({ submissionId: In(ids) });
-  await subRepo.delete(ids);
   console.log(`SEED_RESET_SAMPLE: removed ${ids.length} sample submission(s)`);
 }

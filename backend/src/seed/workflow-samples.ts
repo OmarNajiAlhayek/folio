@@ -14,6 +14,7 @@ import type { User } from '../entities/user.entity';
 import type { SeededPress } from '../journals/seed-journals';
 import type { SeedEditorRequests } from './accounts';
 import type { SeedContext } from './context';
+import { assertNoDiscussionsBeforeReset } from './protect-discussions';
 import {
   SAMPLE_COMPLETED_META,
   SAMPLE_COMPLETED_TITLE,
@@ -27,6 +28,7 @@ import {
   SAMPLE_DRAFT_TITLE,
   SAMPLE_INVITE_PENDING_ASSIGNMENT_SLUG,
   SAMPLE_INVITE_PENDING_LEGACY_TITLE,
+  SAMPLE_INVITE_PENDING_META,
   SAMPLE_INVITE_PENDING_TITLE,
   SAMPLE_QUEUE_META,
   SAMPLE_QUEUE_TITLE,
@@ -195,7 +197,7 @@ export async function seedWorkflowSamples(options: {
       {
         title: tDraft,
         abstract:
-          'This study develops and validates a scale for measuring digital learning competencies among undergraduate students and examines the effect of immediate formative feedback on academic achievement in higher-education courses.',
+          'This study proposes a scale for undergraduate digital learning competencies and examines their relationship to academic achievement. The study protocol calls for a survey of 240 students at two Syrian universities and exploratory factor analysis to assess the scale structure.',
         ...sampleJournalMetadata(
           seedJournalId(press, SAMPLE_JOURNAL_EDUCATION),
         ),
@@ -221,7 +223,7 @@ export async function seedWorkflowSamples(options: {
       {
         title: tQueue,
         abstract:
-          'This study examines the impact of open-access and digital-publishing policies on the dissemination of knowledge in Arabic peer-reviewed journals, comparing funding models and article processing charges across ten journals over the period 2020–2024.',
+          'This study compares access policies and article processing charges at ten Arabic peer-reviewed journals publishing economics research from 2020 to 2024. Six journals provided immediate full-text access without charging authors. The study recommends publishing reuse and fee-waiver policies alongside author guidelines.',
         ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_DEFAULT)),
         ...SAMPLE_QUEUE_META,
       },
@@ -246,7 +248,7 @@ export async function seedWorkflowSamples(options: {
       {
         title: tReview,
         abstract:
-          'This paper analyses open-access and digital-publishing policy frameworks adopted by Arabic scholarly journals, evaluating their effect on knowledge diffusion and comparing sustainability models across regional and international peer-reviewed outlets.',
+          'This study compares digital publishing policies at eight Arabic and six international journals, focusing on editorial funding, digital archiving, and open access. Institutional support facilitated free access, while publishing costs were seldom disclosed.',
         ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_DEFAULT)),
         ...SAMPLE_REVIEW_META,
       },
@@ -283,7 +285,7 @@ export async function seedWorkflowSamples(options: {
       {
         title: tCompleted,
         abstract:
-          'This study reviews personal-data protection provisions in selected contemporary Arab legal frameworks and compares them with the principles of the General Data Protection Regulation, focusing on data-subject consent, cross-border data transfers, and controller liability.',
+          'This study compares consent, cross-border data transfers, and controller liability in three Arab legal systems with the principles of the EU General Data Protection Regulation. It identifies differences in transfer conditions and recommends clearer contractual safeguards and procedures for objecting to data processing.',
         ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_LEGAL)),
         ...SAMPLE_COMPLETED_META,
       },
@@ -311,8 +313,8 @@ export async function seedWorkflowSamples(options: {
     await submissionsService.submitReview(
       assignment.slug!,
       regionalReviewer.id,
-      'For the author: the legal comparison is clear; minor citation formatting updates would strengthen the policy section.',
-      'Confidential to editor: suitable for acceptance after light copy-editing on references.',
+      'المقارنة بين النصوص واضحة، ولا سيما في فقرة نقل البيانات عبر الحدود. يُرجى توحيد طريقة الإحالة إلى المواد القانونية وإضافة تاريخ نفاذ كل تشريع في الجدول الأول.',
+      'أوصي بقبول البحث. يمكن استكمال ضبط الإحالات القانونية أثناء التحرير اللغوي.',
       ReviewRecommendation.ACCEPT,
     );
     console.log(`Seeded: ${tCompleted} (under_review + completed assignment)`);
@@ -327,7 +329,7 @@ export async function seedWorkflowSamples(options: {
       {
         title: tRev,
         abstract:
-          'This study experimentally evaluates an immediate-feedback programme delivered through an e-learning platform in an introductory statistics course, comparing short-test and final-project outcomes between two groups while analysing student perceptions of instructional clarity.',
+          'This study evaluates immediate feedback in an introductory university statistics course. It compares 118 students in two sections over eight weeks. The immediate-feedback section performed better on quizzes, while final project scores were similar between sections.',
         ...sampleJournalMetadata(
           seedJournalId(press, SAMPLE_JOURNAL_EDUCATION),
         ),
@@ -358,16 +360,16 @@ export async function seedWorkflowSamples(options: {
       await discussions.scope(revAssignment.slug!, edujEditorReq, true),
       DiscussionStage.REVIEW,
       {
-        subject: 'Clarification on the study groups',
-        body: 'Please check whether both groups received the same assignments and grading criteria. Flag any differences that could affect the comparison.',
+        subject: 'تكافؤ الشعبتين في دراسة التغذية الراجعة',
+        body: 'يرجى التحقق من أن الشعبتين تلقتا التكليفات نفسها وخضعتا لمعايير التصحيح ذاتها، والإشارة إلى أي فرق قد يؤثر في المقارنة بين نتائجهما.',
         expectedRound: revAssignment.round,
       },
     );
     const review = await submissionsService.submitReview(
       revAssignment.slug!,
       regionalReviewer.id,
-      'Please explain how students were assigned to each group and whether both groups used the same grading criteria. Add the group sizes to Figure 2.',
-      'For editor only: recommend major revisions; no concerns about ethics or overlap.',
+      'يرجى توضيح آلية توزيع الطلاب على الشعبتين وبيان ما إذا استُخدمت معايير التصحيح نفسها. يُرجى أيضاً إضافة عدد المشاركين في كل شعبة إلى الشكل 2.',
+      'أوصي بتعديلات جوهرية. قد يؤثر اختلاف التحصيل السابق بين الشعبتين في تفسير النتائج، لذا يلزم بيان كيفية ضبطه في التحليل.',
       ReviewRecommendation.MAJOR_REVISIONS,
     );
     await submissionsService.updateStatus(
@@ -375,7 +377,7 @@ export async function seedWorkflowSamples(options: {
       edujEditorReq,
       SubmissionStatus.REVISIONS_REQUESTED,
       undefined,
-      'Please address the reviewers’ comments on methodology and expand the discussion before resubmitting.',
+      'يرجى الرد على ملاحظات المحكّم بشأن توزيع المشاركين ومعايير التصحيح، وتوسيع مناقشة حدود المقارنة قبل إعادة الإرسال.',
       { revisionSeverity: 'major', releaseReviewIds: [review.id] },
     );
     await submissionsService.addFile(
@@ -450,7 +452,7 @@ export async function seedWorkflowSamples(options: {
       edujEditorReq,
       SubmissionStatus.REVISIONS_REQUESTED,
       undefined,
-      'Please describe the participant selection criteria and clarify how students were assigned to each group.',
+      'يرجى تحديد معايير اختيار المشاركين وتوضيح آلية توزيع الطلاب على المجموعتين، مع بيان ما إذا كان التوزيع عشوائياً.',
       { revisionSeverity: 'major' },
     );
     console.log(`Seeded: ${pendingRevisionTitle} (awaiting author revisions)`);
@@ -463,10 +465,13 @@ export async function seedWorkflowSamples(options: {
     SAMPLE_INVITE_PENDING_LEGACY_TITLE,
   );
   if (legacyInvite && legacyInvite.title !== tInvitePending) {
-    await dataSource.getRepository(ReviewAssignment).delete({
-      submissionId: legacyInvite.id,
+    await dataSource.transaction(async (manager) => {
+      await assertNoDiscussionsBeforeReset(manager, [legacyInvite.id]);
+      await manager.getRepository(ReviewAssignment).delete({
+        submissionId: legacyInvite.id,
+      });
+      await manager.getRepository(Submission).delete(legacyInvite.id);
     });
-    await dataSource.getRepository(Submission).delete(legacyInvite.id);
     console.log(
       `Removed legacy sample "${SAMPLE_INVITE_PENDING_LEGACY_TITLE}" (frees dev invite slug)`,
     );
@@ -479,9 +484,9 @@ export async function seedWorkflowSamples(options: {
       {
         title: tInvitePending,
         abstract:
-          'This paper investigates open-access policies in Arabic peer-reviewed journals and their influence on knowledge dissemination, drawing on a comparative documentary analysis of ten journals from 2020 to 2024.',
+          'This study compares full-text access and article reuse terms at ten Arabic peer-reviewed journals from 2020 to 2024. It checks licenses displayed on articles against author guidelines and finds considerable variation in reuse terms, including among journals that offer free downloads.',
         ...sampleJournalMetadata(seedJournalId(press, SAMPLE_JOURNAL_DEFAULT)),
-        ...SAMPLE_QUEUE_META,
+        ...SAMPLE_INVITE_PENDING_META,
       },
     );
     await attachStandardFilePackage(
@@ -534,7 +539,7 @@ export async function seedWorkflowSamples(options: {
       {
         title: tCopyedit,
         abstract:
-          'This paper proposes an energy-efficient routing protocol for wireless sensor networks deployed in industrial IoT environments, comparing response time and power consumption against reference protocols across three load scenarios.',
+          'This paper proposes a routing protocol that uses remaining node energy and link quality to select transmission paths. In a simulated 60-node industrial sensor network under three load levels, it reduced energy use compared with shortest-path routing, with a small increase in response time at the highest load.',
         ...sampleJournalMetadata(
           seedJournalId(press, SAMPLE_JOURNAL_ENGINEERING),
         ),
@@ -562,8 +567,8 @@ export async function seedWorkflowSamples(options: {
     await submissionsService.submitCopyeditNote(
       ceAssignment.slug!,
       copyeditor.id,
-      'Minor style edits applied to technical terms in the abstract. Please confirm the routing-protocol naming is consistent.',
-      'No structural concerns; ready to publish once author acknowledges.',
+      'وُحّدت ترجمة مصطلح «جودة الوصلة» في الملخص والمتن. يرجى التحقق من كتابة اسم بروتوكول التوجيه بالطريقة نفسها في عنوان الشكل 3 والجدول 2.',
+      'النسخة جاهزة للمراجعة النهائية بعد تأكيد المؤلف أسماء البروتوكولات ووحدات القياس.',
     );
     console.log(`Seeded: ${tCopyedit} (copyediting, note submitted)`);
   }

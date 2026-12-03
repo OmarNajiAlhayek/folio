@@ -17,7 +17,11 @@ const ALL_PERMISSIONS = Object.values(PERMISSION_SLUGS);
 
 describe('visibleNavItems', () => {
   it('shows only public links when signed out', () => {
-    expect(labels([], false)).toEqual(['publications', 'journals', 'userGuide']);
+    expect(labels([], false)).toEqual([
+      'publications',
+      'journals',
+      'userGuide',
+    ]);
   });
 
   it('ignores permissions when signed out', () => {
@@ -52,22 +56,26 @@ describe('visibleNavItems', () => {
     expect(labels(ALL_PERMISSIONS)).toHaveLength(NAV_ITEMS.length);
   });
 
-  it('gates the editor queue and search curation on the same permission', () => {
+  it('gates the editor queue and search curation independently', () => {
     expect(labels([PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE])).toEqual([
       'publications',
       'journals',
       'userGuide',
       'dashboard',
       'editor',
-      'searchCuration',
     ]);
+    const curationOnly = labels([PERMISSION_SLUGS.SEARCH_CURATE]);
+    expect(curationOnly).toContain('searchCuration');
+    expect(curationOnly).not.toContain('editor');
   });
 
   it('shows journal details to an editor-in-chief without the other admin links', () => {
     expect(
       labels([
         PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
+        PERMISSION_SLUGS.SEARCH_CURATE,
         PERMISSION_SLUGS.JOURNAL_EDIT_METADATA,
+        PERMISSION_SLUGS.JOURNAL_EDIT_ISSN,
       ]),
     ).toEqual([
       'publications',
@@ -78,6 +86,12 @@ describe('visibleNavItems', () => {
       'journalSettings',
       'searchCuration',
     ]);
+  });
+
+  it('shows journal settings with ISSN edit permission alone', () => {
+    expect(labels([PERMISSION_SLUGS.JOURNAL_EDIT_ISSN])).toContain(
+      'journalSettings',
+    );
   });
 
   it('keeps admin routes last so they collapse into the overflow menu first', () => {

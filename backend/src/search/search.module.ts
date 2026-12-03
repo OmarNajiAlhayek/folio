@@ -12,12 +12,15 @@ import { User } from '../entities/user.entity';
 import { SearchSyncCheckpoint } from './search-sync-checkpoint.entity';
 import { RbacModule } from '../rbac/rbac.module';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
+import { JournalsModule } from '../journals/journals.module';
+import { SearchCurationAccessService } from './search-curation-access.service';
 
 @Global()
 @Module({
   imports: [
     ConfigModule,
     RbacModule,
+    JournalsModule,
     TypeOrmModule.forFeature([Submission, User, Journal, SearchSyncCheckpoint]),
   ],
   controllers: [SearchCurationController, SearchAnalyticsController],
@@ -34,6 +37,7 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
         config.get<string>('TYPESENSE_COLLECTION', 'publications'),
     },
     SearchService,
+    SearchCurationAccessService,
     SearchSyncService,
     PermissionsGuard,
   ],

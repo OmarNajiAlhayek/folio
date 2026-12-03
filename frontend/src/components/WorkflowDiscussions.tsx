@@ -23,7 +23,6 @@ type Message = {
   createdAt: string;
   author: { displayName: string } | null;
   attachments: { id: string; originalName: string }[];
-  canDelete: boolean;
 };
 type Discussion = {
   id: string;
@@ -34,9 +33,7 @@ type Discussion = {
   participants: Participant[];
   messages: Message[];
   canReply: boolean;
-  canEdit: boolean;
   canClose: boolean;
-  canDelete: boolean;
   canLeave: boolean;
 };
 
@@ -53,57 +50,38 @@ function DiscussionForm({
   base,
   stage,
   expectedRound,
-  thread,
-  reply,
+  discussionId,
   onSaved,
   onCancel,
 }: {
   base: string;
   stage: Stage;
   expectedRound?: number;
-  thread?: Discussion;
-  reply?: boolean;
+  discussionId?: string;
   onSaved: (id: string) => void;
   onCancel?: () => void;
 }) {
   const t = useTranslations('Discussions');
   const showError = useToastApiError();
-  const [subject, setSubject] = useState(thread?.subject ?? '');
-  const [body, setBody] = useState(
-    !reply ? (thread?.messages[0]?.body ?? '') : '',
-  );
+  const reply = discussionId !== undefined;
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
   const [selected, setSelected] = useState<string[] | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [fileError, setFileError] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const requestId = useRef<string | null>(null);
-  const candidatePath = thread
-    ? `${base}/${thread.id}/candidates`
-    : `${base}/candidates?stage=${stage}`;
+  const candidatePath = `${base}/candidates?stage=${stage}`;
   const candidates = useQuery({
     queryKey: ['discussionCandidates', candidatePath],
     queryFn: () => apiJson<Participant[]>(candidatePath),
     enabled: !reply,
   });
   const members = candidates.data ?? [];
-  const existingIds =
-    thread?.participants
-      .filter((p) => members.some(({ id }) => id === p.id))
-      .map(({ id }) => id) ?? [];
   const participantIds =
     selected ??
-    (thread
-      ? members
-          .filter(
-            (p) =>
-              existingIds.includes(p.id) ||
-              (p.isSelf && existingIds.length < 2),
-          )
-          .map(({ id }) => id)
-      : members
-          .filter((p) => p.isSelf || p.assignmentReviewer)
-          .map(({ id }) => id));
+    members.filter((p) => p.isSelf || p.assignmentReviewer).map(({ id }) => id);
   const canSend =
     !busy &&
     !fileError &&
@@ -118,29 +96,27 @@ function DiscussionForm({
     requestId.current ??= crypto.randomUUID();
     const data = new FormData();
     data.set('body', body.trim());
-    if (!thread || reply) data.set('requestId', requestId.current);
+    data.set('requestId', requestId.current);
     if (!reply) {
       data.set('subject', subject.trim());
       data.set('stage', stage);
-      if (!thread && expectedRound !== undefined) {
+      if (expectedRound !== undefined) {
         data.set('expectedRound', String(expectedRound));
       }
       data.set('participantIds', JSON.stringify(participantIds));
     }
     for (const file of files) data.append('files', file);
     try {
-      const path = thread
-        ? `${base}/${thread.id}${reply ? '/messages' : ''}`
-        : base;
+      const path = reply ? `${base}/${discussionId}/messages` : base;
       const saved = await apiJson<{ id: string }>(path, {
-        method: thread && !reply ? 'PATCH' : 'POST',
+        method: 'POST',
         body: data,
       });
       setBody('');
       setFiles([]);
       requestId.current = null;
       if (fileInput.current) fileInput.current.value = '';
-      onSaved(thread?.id ?? saved.id);
+      onSaved(discussionId ?? saved.id);
     } catch (error) {
       showError(error, t('saveError'), { id: 'workflow-discussion-save' });
     } finally {
@@ -191,7 +167,7 @@ function DiscussionForm({
                   <input
                     type="checkbox"
                     checked={participantIds.includes(p.id)}
-                    disabled={(p.isSelf || p.assignmentReviewer) && !thread}
+                    disabled={p.isSelf || p.assignmentReviewer}
                     onChange={(event) => {
                       setSelected(
                         event.target.checked
@@ -288,12 +264,9 @@ export function DiscussionPanel({
   const client = useQueryClient();
   const showError = useToastApiError();
   const [openId, setOpenId] = useState<string>();
-  const [form, setForm] = useState<'new' | 'edit'>();
+  const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<{
-    path: string;
-    label: 'deleteDiscussion' | 'deleteReply' | 'leave';
-  }>();
+  const [leaveId, setLeaveId] = useState<string>();
   const list = useQuery({
     queryKey: ['workflowDiscussions', base, stage],
     queryFn: () => apiJson<Discussion[]>(`${base}?stage=${stage}`),
@@ -347,7 +320,7 @@ export function DiscussionPanel({
   }
 
   function refresh(id?: string) {
-    setForm(undefined);
+    setCreating(false);
     if (id) setOpenId(id);
     void client.invalidateQueries({ queryKey: ['workflowDiscussions'] });
     void client.invalidateQueries({ queryKey: ['discussionCandidates'] });
@@ -381,12 +354,12 @@ export function DiscussionPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-semibold">{t(stage)}</h3>
-        {allowCreate && !form && list.isSuccess && (
+        {allowCreate && !creating && list.isSuccess && (
           <Button
             type="button"
             size="sm"
             variant="secondary"
-            onClick={() => setForm('new')}
+            onClick={() => setCreating(true)}
           >
             {t('add')}
           </Button>
@@ -405,7 +378,7 @@ export function DiscussionPanel({
           </button>
         </p>
       )}
-      {list.isSuccess && rows.length === 0 && !form && (
+      {list.isSuccess && rows.length === 0 && !creating && (
         <p className="text-sm text-ink/60">{t('empty')}</p>
       )}
       {rows.length > 0 && (
@@ -443,7 +416,7 @@ export function DiscussionPanel({
                         className="text-start font-semibold text-accent hover:underline"
                         aria-expanded={thread.id === openId}
                         onClick={() => {
-                          setForm(undefined);
+                          setCreating(false);
                           setOpenId(
                             thread.id === openId ? undefined : thread.id,
                           );
@@ -500,16 +473,16 @@ export function DiscussionPanel({
           </table>
         </div>
       )}
-      {form === 'new' && (
+      {creating && (
         <DiscussionForm
           base={base}
           stage={stage}
           expectedRound={round}
           onSaved={refresh}
-          onCancel={() => setForm(undefined)}
+          onCancel={() => setCreating(false)}
         />
       )}
-      {current && form !== 'new' && (
+      {current && !creating && (
         <article
           id={`discussion-${current.id}`}
           className="space-y-4 rounded-lg border border-ink/15 p-4"
@@ -519,15 +492,6 @@ export function DiscussionPanel({
               {current.subject || t('untitled')}
             </h4>
             <div className="flex flex-wrap gap-2">
-              {current.canEdit && !form && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setForm('edit')}
-                >
-                  {t('edit')}
-                </Button>
-              )}
               {current.canClose && (
                 <Button
                   size="sm"
@@ -547,29 +511,9 @@ export function DiscussionPanel({
                   size="sm"
                   variant="secondary"
                   disabled={busy}
-                  onClick={() =>
-                    setConfirm({
-                      path: `${base}/${current.id}/participants/me`,
-                      label: 'leave',
-                    })
-                  }
+                  onClick={() => setLeaveId(current.id)}
                 >
                   {t('leave')}
-                </Button>
-              )}
-              {current.canDelete && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() =>
-                    setConfirm({
-                      path: `${base}/${current.id}`,
-                      label: 'deleteDiscussion',
-                    })
-                  }
-                >
-                  {t('deleteDiscussion')}
                 </Button>
               )}
             </div>
@@ -584,16 +528,6 @@ export function DiscussionPanel({
               ))}
             </ul>
           </div>
-          {form === 'edit' && (
-            <DiscussionForm
-              key={current.id}
-              base={base}
-              stage={stage}
-              thread={current}
-              onSaved={refresh}
-              onCancel={() => setForm(undefined)}
-            />
-          )}
           <ol className="space-y-2">
             {current.messages.map((message) => (
               <li
@@ -607,21 +541,6 @@ export function DiscussionPanel({
                   <time dateTime={message.createdAt}>
                     {date(message.createdAt)}
                   </time>
-                  {message.canDelete && (
-                    <button
-                      type="button"
-                      className="ms-auto text-accent underline"
-                      disabled={busy}
-                      onClick={() =>
-                        setConfirm({
-                          path: `${base}/${current.id}/messages/${message.id}`,
-                          label: 'deleteReply',
-                        })
-                      }
-                    >
-                      {t('deleteReply')}
-                    </button>
-                  )}
                 </div>
                 <p className="whitespace-pre-wrap break-words">
                   {message.body}
@@ -645,29 +564,30 @@ export function DiscussionPanel({
               </li>
             ))}
           </ol>
-          {current.canReply && !form && (
+          {current.canReply && (
             <DiscussionForm
               key={current.id}
               base={base}
               stage={stage}
-              thread={current}
-              reply
+              discussionId={current.id}
               onSaved={refresh}
             />
           )}
         </article>
       )}
-      {confirm && (
+      {leaveId && (
         <ConfirmDialog
           open
           onOpenChange={(next) => {
-            if (!next) setConfirm(undefined);
+            if (!next) setLeaveId(undefined);
           }}
-          title={t(confirm.label)}
+          title={t('leave')}
           description={t('confirmAction')}
           cancelLabel={t('cancel')}
-          confirmLabel={t(confirm.label)}
-          onConfirm={() => void change(confirm.path, 'DELETE')}
+          confirmLabel={t('leave')}
+          onConfirm={() =>
+            void change(`${base}/${leaveId}/participants/me`, 'DELETE')
+          }
         />
       )}
     </div>

@@ -2,7 +2,10 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Submission } from '../entities/submission.entity';
-import { ReviewAssignment } from '../entities/review-assignment.entity';
+import {
+  AssignmentStatus,
+  ReviewAssignment,
+} from '../entities/review-assignment.entity';
 import { User } from '../entities/user.entity';
 import type { RequestUser } from '../common/types/request-user';
 import { PERMISSION_SLUGS, ROLE_SLUGS } from '../rbac/permission-slugs';
@@ -296,24 +299,30 @@ export class ReviewerDirectoryService {
     const rows: ReviewerAggregateRow[] = await this.assignmentsRepo.query(
       `SELECT a.reviewer_id AS "reviewerId",
               COUNT(*)::int AS "invitations",
-              COUNT(*) FILTER (WHERE a.status IN ('accepted', 'completed'))::int AS "accepted",
-              COUNT(*) FILTER (WHERE a.status = 'declined')::int AS "declined",
-              COUNT(*) FILTER (WHERE a.status = 'completed')::int AS "completed",
-              COUNT(*) FILTER (WHERE a.status IN ('invited', 'accepted'))::int AS "active",
+              COUNT(*) FILTER (WHERE a.status IN ($2, $3))::int AS "accepted",
+              COUNT(*) FILTER (WHERE a.status = $4)::int AS "declined",
+              COUNT(*) FILTER (WHERE a.status = $3)::int AS "completed",
+              COUNT(*) FILTER (WHERE a.status = ANY($5::varchar[]))::int AS "active",
               (AVG(GREATEST(0, EXTRACT(EPOCH FROM (a.responded_at - a.assigned_at))) / 86400)
                  FILTER (WHERE a.responded_at IS NOT NULL))::float8 AS "avgDaysToRespond",
               (AVG(GREATEST(0, EXTRACT(EPOCH FROM (r.submitted_at - COALESCE(a.responded_at, a.assigned_at)))) / 86400)
-                 FILTER (WHERE a.status = 'completed' AND r.submitted_at IS NOT NULL))::float8 AS "avgDaysToComplete",
-              COUNT(*) FILTER (WHERE a.status = 'completed' AND r.submitted_at IS NOT NULL
+                 FILTER (WHERE a.status = $3 AND r.submitted_at IS NOT NULL))::float8 AS "avgDaysToComplete",
+              COUNT(*) FILTER (WHERE a.status = $3 AND r.submitted_at IS NOT NULL
                                  AND a.review_due_at IS NOT NULL)::int AS "dueTracked",
-              COUNT(*) FILTER (WHERE a.status = 'completed' AND r.submitted_at IS NOT NULL
+              COUNT(*) FILTER (WHERE a.status = $3 AND r.submitted_at IS NOT NULL
                                  AND r.submitted_at <= a.review_due_at)::int AS "onTime",
               MAX(r.submitted_at) AS "lastCompletedAt"
          FROM review_assignments a
          LEFT JOIN reviews r ON r.assignment_id = a.id
         WHERE a.reviewer_id = ANY($1::uuid[])
         GROUP BY a.reviewer_id`,
-      [reviewerIds],
+      [
+        reviewerIds,
+        AssignmentStatus.ACCEPTED,
+        AssignmentStatus.COMPLETED,
+        AssignmentStatus.DECLINED,
+        ACTIVE_REVIEW_STATUSES,
+      ],
     );
     return new Map(rows.map((row) => [row.reviewerId, row]));
   }

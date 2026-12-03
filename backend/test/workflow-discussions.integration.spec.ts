@@ -20,13 +20,13 @@ import {
   ReviewAssignment,
 } from '../src/entities/review-assignment.entity';
 import { ReviewDiscussionMessage } from '../src/entities/review-discussion-message.entity';
-import { ReviewDiscussion } from '../src/entities/review-discussion.entity';
 import { SubmissionReviewMethod } from '../src/entities/submission-review-method.enum';
 import { SubmissionStatus } from '../src/entities/submission-status.enum';
 import { Submission } from '../src/entities/submission.entity';
 import { User } from '../src/entities/user.entity';
 import { ROLE_SLUGS } from '../src/rbac/permission-slugs';
 import { RbacService } from '../src/rbac/rbac.service';
+import { assertNoDiscussionsBeforeReset } from '../src/seed/protect-discussions';
 import { configureNestTestApp } from './configure-nest-test-app';
 
 const dbName = process.env.DB_DATABASE ?? '';
@@ -38,7 +38,7 @@ type Participant = { id: string; token: string };
 type Thread = {
   id: string;
   subject: string;
-  messages: { id: string; attachments: { id: string }[] }[];
+  messages: { id: string; body: string; attachments: { id: string }[] }[];
 };
 
 (enabled ? describe : describe.skip)(
@@ -79,14 +79,12 @@ type Thread = {
       const rbac = app.get(RbacService);
       await rbac.assignRoles(user.id, [role]);
       const access = await rbac.getEffectiveForUser(user.id);
-      const token = app
-        .get(JwtService)
-        .sign({
-          ...access,
-          sub: user.id,
-          email: user.email,
-          jti: randomUUID(),
-        });
+      const token = app.get(JwtService).sign({
+        ...access,
+        sub: user.id,
+        email: user.email,
+        jti: randomUUID(),
+      });
       return { id: user.id, token };
     }
 
@@ -188,6 +186,14 @@ type Thread = {
         .expect(201);
       const thread = response.body as Thread;
       expect(thread.messages[0].attachments).toHaveLength(1);
+      await expect(
+        data.transaction((manager) =>
+          assertNoDiscussionsBeforeReset(manager, [submission.id]),
+        ),
+      ).rejects.toThrow('Reset would delete sent discussions');
+      await expect(
+        data.transaction((manager) => assertNoDiscussionsBeforeReset(manager)),
+      ).rejects.toThrow('Reset would delete sent discussions');
       const retry = await browser()
         .post(reviewPath())
         .auth(reviewer.token, { type: 'bearer' })
@@ -216,28 +222,49 @@ type Thread = {
           body: 'Opening message corrected.',
           participantIds: [editor.id, reviewer.id],
         })
-        .expect(200)
-        .expect((res) => {
-          expect((res.body as Thread).subject).toBe('Updated methods');
-        });
+        .expect(404);
       await browser()
         .patch(`${reviewPath()}/${thread.id}/status`)
         .auth(editor.token, { type: 'bearer' })
         .send({ closed: true })
         .expect(204);
-      await browser()
+      const reply = await browser()
         .post(`${reviewPath()}/${thread.id}/messages`)
         .auth(editor.token, { type: 'bearer' })
         .send({ body: 'Editor reply.', requestId: randomUUID() })
         .expect(201);
+      const replyId = (reply.body as Thread['messages'][number]).id;
+      const manager = await account(
+        'system-manager',
+        ROLE_SLUGS.SYSTEM_MANAGER,
+      );
+      for (const base of [path(), reviewPath()]) {
+        await browser()
+          .delete(`${base}/${thread.id}`)
+          .auth(manager.token, { type: 'bearer' })
+          .expect(404);
+        await browser()
+          .patch(`${base}/${thread.id}/messages/${replyId}`)
+          .auth(editor.token, { type: 'bearer' })
+          .send({ body: 'Changed reply' })
+          .expect(404);
+        await browser()
+          .delete(`${base}/${thread.id}/messages/${replyId}`)
+          .auth(editor.token, { type: 'bearer' })
+          .expect(404);
+      }
       await browser()
         .get(`${reviewPath()}/${thread.id}`)
         .auth(reviewer.token, { type: 'bearer' })
         .expect(200)
         .expect((res) =>
-          expect(res.body).toMatchObject({
+          expect(res.body as Thread).toMatchObject({
+            subject: 'Methods',
             closed: false,
-            messages: [expect.any(Object), expect.any(Object)],
+            messages: [
+              thread.messages[0],
+              { id: replyId, body: 'Editor reply.' },
+            ],
           }),
         );
       await browser()
@@ -290,7 +317,7 @@ type Thread = {
       expect(email.payload).not.toHaveProperty('subject');
     });
 
-    it('supports author discussions in all four stages, email opt-out, and participant removal', async () => {
+    it('supports author discussions in all four stages and email opt-out', async () => {
       for (const stage of ['submission', 'review']) {
         await browser()
           .post(path())
@@ -366,11 +393,11 @@ type Thread = {
           body: 'Title checked.',
           participantIds: [editor.id, copyeditor.id],
         })
-        .expect(200);
+        .expect(404);
       await browser()
         .get(`${path()}/${thread.id}`)
         .auth(author.token, { type: 'bearer' })
-        .expect(404);
+        .expect(200);
       const count = await data
         .getRepository(ReviewDiscussionMessage)
         .countBy({ discussionId: thread.id });
@@ -465,7 +492,7 @@ type Thread = {
       }
     });
 
-    it('allows open review participation and enforces the one-hour edit window', async () => {
+    it('allows open review participation and protects the opening message immediately', async () => {
       const submissions = data.getRepository(Submission);
       await submissions.update(submission.id, {
         reviewMethod: SubmissionReviewMethod.OPEN,
@@ -494,15 +521,17 @@ type Thread = {
         .patch(`${path()}/${thread.id}`)
         .auth(author.token, { type: 'bearer' })
         .send(draft)
-        .expect(200);
-      await data
-        .getRepository(ReviewDiscussion)
-        .update(thread.id, { createdAt: new Date(Date.now() - 3_600_001) });
+        .expect(404);
       await browser()
-        .patch(`${path()}/${thread.id}`)
+        .get(`${path()}/${thread.id}`)
         .auth(author.token, { type: 'bearer' })
-        .send(draft)
-        .expect(403);
+        .expect(200)
+        .expect((res) =>
+          expect(res.body as Thread).toMatchObject({
+            subject: 'Open review',
+            messages: [{ body: 'A question for the reviewer.' }],
+          }),
+        );
       await submissions.update(submission.id, {
         reviewMethod: SubmissionReviewMethod.ANONYMOUS,
       });

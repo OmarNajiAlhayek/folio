@@ -14,8 +14,9 @@ export type EditableJournal = {
   eissn: string | null;
   descriptionAr: string | null;
   descriptionEn: string | null;
-  /** Journal manager only. ISSNs and aims and scope are implied by the row being listed. */
   canEditTitles: boolean;
+  canEditIssns: boolean;
+  canEditDescription: boolean;
   updatedAt: string;
 };
 

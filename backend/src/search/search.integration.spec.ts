@@ -21,6 +21,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Client } from 'typesense';
 import { SearchService } from './search.service';
 import { TYPESENSE_CLIENT } from './typesense.client';
+import { Journal } from '../entities/journal.entity';
 import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { SubmissionArticleType } from '../entities/submission-article-type.enum';
@@ -85,19 +86,37 @@ function makeSubmission(overrides: Partial<Submission> = {}): Submission {
             provide: getRepositoryToken(Submission),
             useValue: { find: jest.fn().mockResolvedValue([]) },
           },
+          {
+            provide: getRepositoryToken(Journal),
+            useValue: {
+              find: jest.fn().mockResolvedValue([
+                { id: 'journal-engj', slug: 'engj' },
+                { id: 'journal-medj', slug: 'medj' },
+              ]),
+            },
+          },
         ],
       }).compile();
 
       service = moduleRef.get(SearchService);
       await service.ensureCollection();
+      await service.ensureJournalCollections();
     });
 
     afterAll(async () => {
-      try {
-        await client.collections(COLLECTION).delete();
-      } catch {
-        // best-effort; collection may already be gone
-      }
+      await Promise.allSettled(
+        [
+          COLLECTION,
+          `${COLLECTION}__journal_engj`,
+          `${COLLECTION}__journal_medj`,
+        ].flatMap((name) => [
+          client.collections(name).delete(),
+          client.collections(`${name}_popular_queries`).delete(),
+          client.collections(`${name}_nohits_queries`).delete(),
+          client.analytics.rules(`${name}-popular-queries`).delete(),
+          client.analytics.rules(`${name}-nohits-queries`).delete(),
+        ]),
+      );
     });
 
     // ── isEnabled ─────────────────────────────────────────────────────────────
@@ -542,6 +561,71 @@ function makeSubmission(overrides: Partial<Submission> = {}): Submission {
         expect(status.collectionReady).toBe(true);
         expect(status.documentCount).toBe(0);
       });
+    });
+
+    it('isolates journal rules, synonyms and analytics on the public search path', async () => {
+      const engineering = makeSubmission({
+        journalId: 'journal-engj',
+        title: 'Nanophotonics',
+        titleAr: null,
+      });
+      const medicine = makeSubmission({
+        journalId: 'journal-medj',
+        title: 'Nanophotonics',
+        titleAr: null,
+      });
+      await service.upsertDocument(engineering, '');
+      await service.upsertDocument(medicine, '');
+
+      await client
+        .collections(`${COLLECTION}__journal_engj_popular_queries`)
+        .documents()
+        .upsert({ q: 'engineering-only', count: 7 });
+      expect((await service.getAnalytics('engj')).topQueries).toEqual([
+        { q: 'engineering-only', count: 7 },
+      ]);
+      expect((await service.getAnalytics('medj')).topQueries).toEqual([]);
+      expect((await service.getAnalytics()).topQueries).toEqual([]);
+
+      await service.upsertSynonym(
+        'expansion',
+        { synonyms: ['metaglass', 'nanophotonics'] },
+        'engj',
+      );
+      await service.upsertOverride(
+        'pin',
+        {
+          rule: { query: 'featuredscience', match: 'exact' },
+          includes: [{ id: engineering.id, position: 1 }],
+        },
+        'engj',
+      );
+
+      for (const q of ['metaglass', 'featuredscience']) {
+        const scoped = await service.searchAsSubmissions({
+          q,
+          journal: 'engj',
+        });
+        expect(scoped.items.map((row) => row.id)).toEqual([engineering.id]);
+        expect(
+          (await service.searchAsSubmissions({ q, journal: 'medj' })).total,
+        ).toBe(0);
+        expect((await service.searchAsSubmissions({ q })).total).toBe(0);
+      }
+
+      await service.deleteDocument(medicine.id, medicine.journalId);
+      expect((await service.getStatus('medj')).documentCount).toBe(0);
+      expect((await service.getStatus()).documentCount).toBe(1);
+
+      await service.rebuildIndex(async () => {});
+      expect((await service.getStatus('engj')).documentCount).toBe(0);
+      expect(await service.getOverrides('engj')).toEqual([
+        expect.objectContaining({ id: 'pin' }),
+      ]);
+      expect(await service.getSynonyms('engj')).toEqual([
+        expect.objectContaining({ id: 'expansion' }),
+      ]);
+      expect(await service.getOverrides()).toEqual([]);
     });
   },
 );

@@ -1,0 +1,3 @@
+export const REVIEW_DUE_SOON_LEAD_DAYS = 3;
+export const MIN_REVIEW_DUE_DAYS = REVIEW_DUE_SOON_LEAD_DAYS + 1;
+export const MAX_REVIEW_DUE_DAYS = 3650;

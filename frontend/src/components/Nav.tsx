@@ -140,7 +140,7 @@ export function Nav() {
             href="/"
             className={cn(
               navLinkBase,
-              'font-serif text-xl font-semibold transition-colors',
+              'font-serif text-xl font-semibold transition-colors max-lg:min-w-0 max-lg:shrink max-lg:whitespace-normal max-lg:leading-tight',
               homeActive
                 ? 'bg-accent/12 text-accent ring-1 ring-accent/25'
                 : 'text-ink hover:bg-ink/6',

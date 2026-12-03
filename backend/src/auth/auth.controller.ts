@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   Patch,
@@ -261,6 +262,13 @@ export class AuthController {
   @Throttle({ authPasswordReset: {} })
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.authService.resetPassword(dto.token, dto.password);
+  }
+
+  @Get('orcid/status')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ public: {} })
+  orcidStatus() {
+    return { enabled: this.orcidAuth.isEnabled() };
   }
 
   @Get('orcid')

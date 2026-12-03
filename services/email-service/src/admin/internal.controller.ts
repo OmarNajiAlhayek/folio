@@ -80,7 +80,12 @@ export class InternalController {
     @Body() dto: PreviewEmailTemplateDto,
     @Query('locale') locale?: string,
   ) {
-    return this.adminEmail.previewTemplate(templateKey, dto?.isOverdue, locale);
+    return this.adminEmail.previewTemplate(
+      templateKey,
+      dto?.isOverdue,
+      locale,
+      dto?.draft,
+    );
   }
 
   @Get('reminders')

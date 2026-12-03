@@ -120,6 +120,7 @@ export type SubmissionRecord = {
   sectionId?: string | null;
   section?: { id: string; nameAr: string; nameEn: string } | null;
   viewerCanRecordDecision?: boolean;
+  viewerCanUseCorpusSimilarity?: boolean;
   viewerRole?:
     | 'author'
     | 'editor'

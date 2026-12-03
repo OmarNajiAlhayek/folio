@@ -96,6 +96,37 @@ function buildCompletedJob(report: object) {
 
 const REPORT_WITH_MATCHES = {
   status: 'ok',
+  exact: {
+    enabled: true,
+    totalTokens: 200,
+    matchedTokens: 15,
+    overallPercent: 7.5,
+    quotedTokens: 15,
+    referenceTokensSkipped: 20,
+    suppressedCount: 0,
+    sources: [
+      {
+        docId: 'mock-verbatim-source',
+        sourceKind: 'back_catalog',
+        title: 'Editorial policies on open access',
+        sourceUrl: 'https://example.org/open-access',
+        matchedTokens: 15,
+        overlapPercent: 7.5,
+        spans: [
+          {
+            submissionStartToken: 10,
+            submissionEndToken: 25,
+            submissionSnippet:
+              'The journal makes all published research available to readers immediately under its open access policy.',
+            matchedSnippet:
+              'The journal makes all published research available to readers immediately under its open access policy.',
+            tokenLength: 15,
+            quoted: true,
+          },
+        ],
+      },
+    ],
+  },
   local: {
     enabled: true,
     threshold: 0.85,
@@ -316,6 +347,14 @@ base.describe('Plagiarism check — editor flow', () => {
 
     const result = page.getByTestId('corpus-similarity-result');
     await expect(result).toBeVisible({ timeout: 15_000 });
+    const verbatim = result.getByTestId('corpus-similarity-exact-section');
+    await expect(verbatim.getByText('7.5%', { exact: true })).toBeVisible();
+    await expect(
+      verbatim.getByText('In this submission', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      verbatim.getByText('In the source', { exact: true }),
+    ).toBeVisible();
 
     await expect(
       page.getByTestId('corpus-similarity-local-section'),
@@ -420,6 +459,7 @@ base.describe('Plagiarism check — editor flow', () => {
     await page.context().addCookies(editorCookies);
 
     const enc = encodeURIComponent(queueSlug);
+    let postCount = 0;
     void page.route(
       `**/${enc}/corpus-similarity/jobs/latest`,
       async (r: Route) =>
@@ -433,6 +473,7 @@ base.describe('Plagiarism check — editor flow', () => {
       `**/${enc}/corpus-similarity/jobs`,
       async (route: Route) => {
         if (route.request().method() === 'POST') {
+          postCount++;
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
@@ -448,9 +489,14 @@ base.describe('Plagiarism check — editor flow', () => {
     await hideNextJsDevPortals(page);
 
     await page.getByTestId('corpus-similarity-toggle').click();
+    const start = page.getByTestId('corpus-similarity-start');
+    await expect(start).toBeVisible();
+    expect(postCount).toBe(0);
+    await start.click();
     await expect(page.getByTestId('corpus-similarity-unavailable')).toBeVisible(
       { timeout: 15_000 },
     );
+    expect(postCount).toBe(1);
   });
 });
 

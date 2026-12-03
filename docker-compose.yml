@@ -139,6 +139,9 @@ services:
       --data-dir /data
       --api-key=${TYPESENSE_API_KEY:?set TYPESENSE_API_KEY in .env}
       --enable-cors
+      --enable-search-analytics=true
+      --analytics-dir=/data/analytics
+      --analytics-flush-interval=60
     volumes:
       - typesense-data:/data
     healthcheck:

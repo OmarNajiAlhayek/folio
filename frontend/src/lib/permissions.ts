@@ -1,5 +1,6 @@
 /** Keep aligned with backend `permission-slugs.ts` */
 export const PERMISSION_SLUGS = {
+  SEARCH_CURATE: 'search.curate',
   SUBMISSION_MANAGE_OWN: 'submission.manage_own',
   SUBMISSION_VIEW_EDITOR_QUEUE: 'submission.view_editor_queue',
   SUBMISSION_CHANGE_STATUS: 'submission.change_status',
@@ -18,8 +19,10 @@ export const PERMISSION_SLUGS = {
   EMAIL_MANAGE_REMINDERS: 'email.manage_reminders',
   EMAIL_MANAGE_ASSIGNMENT_REMINDERS: 'email.manage_assignment_reminders',
   AUDIT_LOG_VIEW: 'audit_log.view',
-  /** ISSNs and aims and scope — journal manager, or the journal's editor-in-chief. */
+  /** Aims and scope and editorial board — scoped manager or editor-in-chief. */
   JOURNAL_EDIT_METADATA: 'journal.edit_metadata',
+  /** Print and electronic ISSNs — system manager site-wide, or scoped manager/editor-in-chief. */
+  JOURNAL_EDIT_ISSN: 'journal.edit_issn',
   /** Registered titles — journal manager only. */
   JOURNAL_EDIT_TITLES: 'journal.edit_titles',
 } as const;

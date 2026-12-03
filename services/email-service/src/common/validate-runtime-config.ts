@@ -1,3 +1,5 @@
+import { MIN_REVIEW_DUE_DAYS } from '@folio/shared';
+
 const INSECURE_DB_PASSWORDS = new Set([
   '',
   'changeme',
@@ -16,8 +18,6 @@ export class RuntimeConfigError extends Error {
 function isProduction(): boolean {
   return (process.env.NODE_ENV ?? 'development') === 'production';
 }
-
-const MIN_REVIEW_DUE_DAYS = 4;
 
 export function validateEmailServiceRuntimeConfig(): void {
   const token = (process.env.EMAIL_SERVICE_TOKEN ?? '').trim();

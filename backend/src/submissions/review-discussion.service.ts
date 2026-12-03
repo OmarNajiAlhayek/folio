@@ -300,16 +300,7 @@ export class ReviewDiscussionService {
     );
   }
 
-  private canEdit(context: DiscussionContext, thread: ReviewDiscussion) {
-    const first = this.opening(thread);
-    return (
-      context.editor ||
-      (first?.authorId === context.actor.sub &&
-        Date.now() - thread.createdAt.getTime() < 60 * 60 * 1000)
-    );
-  }
-
-  private canDelete(context: DiscussionContext) {
+  private canLeave(context: DiscussionContext) {
     return (
       context.editor &&
       context.actor.roleSlugs.some(
@@ -320,24 +311,7 @@ export class ReviewDiscussionService {
     );
   }
 
-  private canDeleteReply(
-    context: DiscussionContext,
-    message: ReviewDiscussionMessage,
-    first?: ReviewDiscussionMessage,
-  ) {
-    return (
-      message.id !== first?.id &&
-      (context.editor ||
-        context.roles.get(context.actor.sub) === 'assistant' ||
-        message.authorId === context.actor.sub)
-    );
-  }
-
-  private messageJson(
-    message: ReviewDiscussionMessage,
-    context: DiscussionContext,
-    first?: ReviewDiscussionMessage,
-  ) {
+  private messageJson(message: ReviewDiscussionMessage) {
     return {
       id: message.id,
       discussionId: message.discussionId,
@@ -349,12 +323,10 @@ export class ReviewDiscussionService {
         id,
         originalName,
       })),
-      canDelete: this.canDeleteReply(context, message, first),
     };
   }
 
   private threadJson(context: DiscussionContext, thread: ReviewDiscussion) {
-    const first = this.opening(thread);
     const ids = thread.participants.map((p) => p.userId);
     const participants = thread.participants
       .flatMap(({ user }) => (user ? [this.identity(user, context)] : []))
@@ -369,13 +341,11 @@ export class ReviewDiscussionService {
       createdAt: thread.createdAt,
       participants,
       canReply: true,
-      canEdit: this.canEdit(context, thread),
       canClose:
         context.editor || context.roles.get(context.actor.sub) === 'assistant',
-      canDelete: this.canDelete(context),
-      canLeave: this.canDelete(context) && ids.includes(context.actor.sub),
+      canLeave: this.canLeave(context) && ids.includes(context.actor.sub),
       messages: this.sortedMessages(thread).map((message) =>
-        this.messageJson(message, context, first),
+        this.messageJson(message),
       ),
     };
   }
@@ -461,28 +431,13 @@ export class ReviewDiscussionService {
     return users.map((user) => this.identity(user, context));
   }
 
-  async candidates(
-    scope: DiscussionScope,
-    stage: DiscussionStage,
-    discussionId?: string,
-  ) {
-    const details = discussionId
-      ? await this.loadThread(scope, discussionId, this.discussionsRepo.manager)
-      : null;
-    const context = details?.context ?? (await this.context(scope, stage));
+  async candidates(scope: DiscussionScope, stage: DiscussionStage) {
+    const context = await this.context(scope, stage);
     this.assertStage(context);
-    if (details && !this.canEdit(context, details.thread)) {
-      throw new ForbiddenException('Discussion cannot be edited');
-    }
-    const historicalIds =
-      details?.thread.messages.map((message) => message.authorId) ?? [];
-    const snapshot =
-      details?.thread.reviewMethod ?? context.submission.reviewMethod;
     const ids = [...context.roles.keys()].filter((id) => {
       if (id === scope.actor.sub) return true;
       if (
         scope.assignment &&
-        !details &&
         scope.submission.reviewMethod !== SubmissionReviewMethod.OPEN
       ) {
         return (
@@ -492,8 +447,8 @@ export class ReviewDiscussionService {
       }
       return this.audienceAllowed(
         context,
-        [...new Set([scope.actor.sub, id, ...historicalIds])],
-        snapshot,
+        [scope.actor.sub, id],
+        context.submission.reviewMethod,
       );
     });
     return this.identities(ids, context);
@@ -507,36 +462,21 @@ export class ReviewDiscussionService {
     }
   }
 
-  private validateParticipants(
-    context: DiscussionContext,
-    ids: string[],
-    historical?: ReviewDiscussion,
-  ) {
+  private validateParticipants(context: DiscussionContext, ids: string[]) {
     const members = [...new Set(ids)];
     if (members.length < 2 || members.some((id) => !context.roles.has(id))) {
       throw new BadRequestException(
         'Select at least one other eligible participant',
       );
     }
-    const audience = [
-      ...new Set([
-        ...members,
-        ...(historical?.messages.map((m) => m.authorId) ?? []),
-      ]),
-    ];
     if (
-      !this.audienceAllowed(
-        context,
-        audience,
-        historical?.reviewMethod ?? context.submission.reviewMethod,
-      )
+      !this.audienceAllowed(context, members, context.submission.reviewMethod)
     ) {
       throw new BadRequestException(
         'These participants cannot share an anonymous review discussion',
       );
     }
     if (
-      !historical &&
       context.assignment &&
       !members.includes(context.assignment.reviewerId)
     ) {
@@ -568,7 +508,11 @@ export class ReviewDiscussionService {
         .orIgnore()
         .returning('id')
         .execute();
-      if (!inserted.identifiers[0]?.id || !inserted.raw.length) {
+      if (
+        !inserted.identifiers[0]?.id ||
+        !Array.isArray(inserted.raw) ||
+        !inserted.raw.length
+      ) {
         throw new BadRequestException('Request ID is already in use');
       }
     } else {
@@ -592,6 +536,7 @@ export class ReviewDiscussionService {
           latin.includes('\uFFFD') ? file.originalname : latin
         )
           .normalize('NFC')
+          // eslint-disable-next-line no-control-regex
           .replace(/[\x00-\x1f\x7f]/g, '');
         const ext = extname(originalName);
         if (
@@ -820,7 +765,7 @@ export class ReviewDiscussionService {
           );
           if (saved)
             return {
-              message: this.messageJson(saved, context, this.opening(thread)),
+              message: this.messageJson(saved),
               pending: [],
             };
         }
@@ -853,61 +798,17 @@ export class ReviewDiscussionService {
             where: { id: message.id },
             relations: ['author', 'attachments'],
           });
-        return { message: this.messageJson(saved, context), pending };
+        return { message: this.messageJson(saved), pending };
       },
     );
     this.emit(result.pending);
     return result.message;
   }
 
-  async edit(scope: DiscussionScope, id: string, draft: DiscussionDraft) {
-    this.validateDraft(draft);
-    const result = await this.discussionsRepo.manager.transaction(
-      async (em) => {
-        const { context, thread } = await this.loadThread(scope, id, em, true);
-        if (!this.canEdit(context, thread))
-          throw new ForbiddenException('Discussion cannot be edited');
-        const first = this.opening(thread);
-        if (!first) throw new NotFoundException('Opening message not found');
-        const threads = em.getRepository(ReviewDiscussion);
-        const participants = em.getRepository(DiscussionParticipant);
-        const existing = thread.participants.map((p) => p.userId);
-        const ids = this.validateParticipants(
-          context,
-          draft.participantIds ?? existing,
-          thread,
-        );
-        const removed = existing.filter((userId) => !ids.includes(userId));
-        const added = ids.filter((userId) => !existing.includes(userId));
-        if (removed.length) {
-          await participants.delete({ discussionId: id, userId: In(removed) });
-          await this.removeNotifications(em, id, removed);
-        }
-        if (added.length)
-          await participants.insert(
-            added.map((userId) => ({ discussionId: id, userId })),
-          );
-        await threads.update(id, { subject: draft.subject.trim() });
-        await em
-          .getRepository(ReviewDiscussionMessage)
-          .update(first.id, { body: draft.body.trim() });
-        await this.addAttachments(em, first.id, draft.files);
-        const pending = await this.notify(em, context, thread, first.id, added);
-        const saved = await threads.findOneOrFail({
-          where: { id },
-          relations: THREAD_RELATIONS,
-        });
-        return { row: this.threadJson(context, saved), pending };
-      },
-    );
-    this.emit(result.pending);
-    return result.row;
-  }
-
   private async removeNotifications(
     em: EntityManager,
     id: string,
-    userIds?: string[],
+    userId: string,
   ) {
     const query = em
       .getRepository(Notification)
@@ -917,7 +818,7 @@ export class ReviewDiscussionService {
         type: NOTIFICATION_TYPE.DISCUSSION_MESSAGE,
         href: `%#discussion-${id}`,
       });
-    if (userIds) query.andWhere('user_id IN (:...userIds)', { userIds });
+    query.andWhere('user_id = :userId', { userId });
     await query.execute();
     const outbox = em
       .getRepository(OutboundEvent)
@@ -930,10 +831,7 @@ export class ReviewDiscussionService {
           href: `%#discussion-${id}`,
         },
       );
-    if (userIds)
-      outbox.andWhere("payload ->> 'recipientId' IN (:...userIds)", {
-        userIds,
-      });
+    outbox.andWhere("payload ->> 'recipientId' = :userId", { userId });
     await outbox.execute();
   }
 
@@ -950,36 +848,15 @@ export class ReviewDiscussionService {
     });
   }
 
-  async remove(scope: DiscussionScope, id: string, messageId?: string) {
-    await this.discussionsRepo.manager.transaction(async (em) => {
-      const { context, thread } = await this.loadThread(scope, id, em, true);
-      if (messageId) {
-        const message = thread.messages.find((row) => row.id === messageId);
-        if (!message) throw new NotFoundException('Reply not found');
-        if (!this.canDeleteReply(context, message, this.opening(thread))) {
-          throw new ForbiddenException('Reply cannot be deleted');
-        }
-        await em
-          .getRepository(ReviewDiscussionMessage)
-          .delete({ id: messageId, discussionId: id });
-        return;
-      }
-      if (!this.canDelete(context))
-        throw new ForbiddenException('Discussion cannot be deleted');
-      await this.removeNotifications(em, id);
-      await em.getRepository(ReviewDiscussion).delete(id);
-    });
-  }
-
   async leave(scope: DiscussionScope, id: string) {
     await this.discussionsRepo.manager.transaction(async (em) => {
       const { context } = await this.loadThread(scope, id, em, true);
-      if (!this.canDelete(context))
+      if (!this.canLeave(context))
         throw new ForbiddenException('Discussion cannot be left');
       await em
         .getRepository(DiscussionParticipant)
         .delete({ discussionId: id, userId: scope.actor.sub });
-      await this.removeNotifications(em, id, [scope.actor.sub]);
+      await this.removeNotifications(em, id, scope.actor.sub);
     });
   }
 

@@ -15,7 +15,7 @@ Now that Folio is a press of nine journals, a permission says *what* a staff use
 may do and a membership says *where*. RBAC stays university-wide; `journal_memberships`
 narrows it.
 
-- **`system_manager`** administers platform roles, email policy and audit access. Editorial access requires an independent journal appointment. Only a system manager can transfer a journal manager seat to a successor. The handover and its audit entry commit together.
+- **`system_manager`** administers platform roles, email policy and audit access, and can edit ISSNs for every journal. Editorial access requires an independent journal appointment. Only a system manager can transfer a journal manager seat to a successor. The handover and its audit entry commit together.
 - **`journal_manager` is one seat per journal.** The membership is stored like
   the editor-in-chief seat. A manager sees the queue, titles, and sections of
   those journals only. Email templates, reminder policy, and the audit log stay
@@ -45,6 +45,18 @@ narrows it.
   University changes editors-in-chief yearly and enters them itself, so this is
   the handover step.
 
+## Search curation
+
+`search.curate` opens «تنظيم نتائج البحث» for editors-in-chief, journal
+managers, and system managers. The API checks the active journal appointment
+on each scoped request. A system manager can select any journal or the
+all-journals catalog and can trigger a full search reindex.
+
+Overrides, synonyms, and analytics follow the search readers run. Searches
+filtered to one journal use that journal’s rules. Searches across all
+journals use the all-journals rules, including existing rules. Reindexing
+rebuilds publication documents while preserving rules.
+
 ## Author and contributor conflicts
 
 Submitting authors retain access to their own manuscript through the author
@@ -61,20 +73,21 @@ workflow notification recipients.
 ## Journal metadata
 
 Titles, ISSNs and aims and scope are edited in the app (`PATCH /journals/:slug`,
-page `/journal-manager/journals`), under a split the university set on
-2026-09-14:
+page `/journal-manager/journals`).
 
 | Field | Permission | Held by | Scope |
 |-------|------------|---------|-------|
-| `issn`, `eissn`, `description_ar`, `description_en` | `journal.edit_metadata` | `editor`, `journal_manager` | journals where the caller holds `editor` or `journal_manager` |
+| `issn`, `eissn` | `journal.edit_issn` | `system_manager`, `journal_manager`, `editor` | all journals for the system manager, journals where the caller holds `journal_manager` or `editor` for the other roles |
+| `description_ar`, `description_en` | `journal.edit_metadata` | `editor`, `journal_manager` | journals where the caller holds `editor` or `journal_manager` |
 | `title_ar`, `title_en` | `journal.edit_titles` | `journal_manager` only | journals where the caller holds `journal_manager` |
 | Sections and section-editor links | `journal.edit_metadata` | `journal_manager` only | journals where the caller holds `journal_manager` |
-| Editorial board (`editorial_board_members`) | `journal.edit_metadata` | `editor`, `journal_manager` | same as ISSNs |
+| Editorial board (`editorial_board_members`) | `journal.edit_metadata` | `editor`, `journal_manager` | journals where the caller holds `editor` or `journal_manager` |
 
-The guard checks `journal.edit_metadata`; `JournalMetadataService` checks the
-membership and the title permission, because the guard can see neither. An
-unchanged title in the request body is not an edit, so a form that always sends
-every field does not trip the title rule for an editor.
+The settings list and patch routes accept `journal.edit_metadata` or
+`journal.edit_issn`. `JournalMetadataService` checks field permissions and journal
+memberships. Older clients may include the current values of read-only fields
+alongside an allowed change. Sections and editorial board routes require
+`journal.edit_metadata` and the corresponding journal membership.
 
 Shared helpers live in `backend/src/common/authorization/permission-checks.ts`. The guard uses the same `hasAnyPermission()` implementation as services.
 
