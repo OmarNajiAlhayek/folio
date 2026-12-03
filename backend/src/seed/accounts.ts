@@ -387,6 +387,35 @@ export async function seedCoreAccounts(
     },
   });
   const reviewers = [reviewer, reviewer2, reviewer3];
+  const journalSlugs = [
+    'artsj',
+    'hisj',
+    'basj',
+    'econj',
+    'eduj',
+    'agrj',
+    'medj',
+    'lawj',
+    'engj',
+  ];
+  let orcidOffset = 200;
+  for (const slug of journalSlugs) {
+    for (let i = 1; i <= 3; i += 1) {
+      const jrReviewer = await ensureUser(usersService, rbacService, {
+        email: `reviewer${i}.${slug}@folio.dev`,
+        password: 'Reviewer123!',
+        displayName: `محكّم ${i} (${slug})`,
+        legacyDisplayName: `Reviewer ${i} (${slug})`,
+        roleSlugs: [ROLE_SLUGS.REVIEWER],
+        profile: {
+          affiliation: 'جامعة دمشق',
+          orcid: devOrcid(orcidOffset++),
+          willingToReview: true,
+        },
+      });
+      reviewers.push(jrReviewer);
+    }
+  }
   const copyeditor = await ensureUser(usersService, rbacService, {
     email: 'copyeditor@folio.local',
     password: 'Copyeditor123!',

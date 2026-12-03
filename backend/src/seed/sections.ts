@@ -51,6 +51,21 @@ export async function seedReviewerMemberships(
     [lawj, eduj],
     [{ userId: reviewer2.id, roleSlug: ROLE_SLUGS.REVIEWER }],
   );
+  for (const [slug, journal] of press.journalsBySlug.entries()) {
+    const perJournalReviewers = reviewers.filter((u) =>
+      u.email.endsWith(`.${slug}@folio.dev`),
+    );
+    if (perJournalReviewers.length > 0) {
+      await ensureStaffMemberships(
+        dataSource,
+        [journal],
+        perJournalReviewers.map((u) => ({
+          userId: u.id,
+          roleSlug: ROLE_SLUGS.REVIEWER,
+        })),
+      );
+    }
+  }
 }
 
 /**
