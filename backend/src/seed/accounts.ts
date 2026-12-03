@@ -398,7 +398,7 @@ export async function seedCoreAccounts(
     'lawj',
     'engj',
   ];
-  let orcidOffset = 200;
+  let orcidOffset = 3000;
   for (const slug of journalSlugs) {
     for (let i = 1; i <= 3; i += 1) {
       const jrReviewer = await ensureUser(usersService, rbacService, {
