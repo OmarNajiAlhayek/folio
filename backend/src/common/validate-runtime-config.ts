@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { isIPv4 } from 'node:net';
 
 /** Values from `.env.example` that must never be used in production. */
 const INSECURE_JWT_SECRETS = new Set([
@@ -85,6 +86,30 @@ function rabbitMqLooksLocal(config: ConfigService): boolean {
     return true;
   }
   return /localhost|127\.0\.0\.1/i.test(url);
+}
+
+function validateLanHttpOrigin(config: ConfigService): void {
+  const appBase = config.get<string>('APP_BASE_URL', '').trim();
+  const url = URL.parse(appBase);
+  const host = url?.hostname ?? '';
+  const [first, second] = host.split('.').map(Number);
+  const privateAddress =
+    isIPv4(host) &&
+    (first === 10 ||
+      (first === 172 && second >= 16 && second <= 31) ||
+      (first === 192 && second === 168));
+
+  if (
+    !url ||
+    url.protocol !== 'http:' ||
+    url.href !== `${url.origin}/` ||
+    !privateAddress ||
+    config.get<string>('FRONTEND_ORIGIN', '').trim() !== url.origin
+  ) {
+    throw new RuntimeConfigError(
+      'ALLOW_LAN_HTTP requires APP_BASE_URL to be an HTTP origin with a private IPv4 address and FRONTEND_ORIGIN to match it.',
+    );
+  }
 }
 
 /**
@@ -175,10 +200,17 @@ export function validateBackendRuntimeConfig(config: ConfigService): void {
     );
   }
 
-  if (config.get<string>('AUTH_COOKIE_SECURE') !== 'true') {
-    throw new RuntimeConfigError(
-      'AUTH_COOKIE_SECURE must be true in production (HTTPS).',
-    );
+  const cookieSecure = config.get<string>('AUTH_COOKIE_SECURE');
+  if (cookieSecure !== 'true') {
+    if (
+      cookieSecure !== 'false' ||
+      config.get<string>('ALLOW_LAN_HTTP') !== 'true'
+    ) {
+      throw new RuntimeConfigError(
+        'AUTH_COOKIE_SECURE must be true for HTTPS deployments. Private LAN HTTP requires ALLOW_LAN_HTTP=true.',
+      );
+    }
+    validateLanHttpOrigin(config);
   }
 
   const emailServiceUrl = config

@@ -314,7 +314,18 @@
     "journalRoleTaken": "يشغل مستخدم آخر هذا المقعد في هذه المجلة بالفعل.",
     "selfRoleElevation": "يجب أن يتولى مسؤول آخر تغيير أدوارك أو تعييناتك في المجلات.",
     "invitationExpired": "انتهت صلاحية هذه الدعوة. اطلب دعوة جديدة.",
-    "invitationMissingJournal": "هذه الدعوة القديمة لا تحدد مجلة مستهدفة. اطلب من المسؤول إرسال دعوة جديدة مخصّصة لمجلة."
+    "invitationMissingJournal": "هذه الدعوة القديمة لا تحدد مجلة مستهدفة. اطلب من المسؤول إرسال دعوة جديدة مخصّصة لمجلة.",
+    "reviewInvitationNotAccepted": "اقبل دعوة التحكيم قبل المتابعة.",
+    "reviewDiscussionStatusForbidden": "لا يمكنك تغيير حالة هذه المناقشة.",
+    "reviewDiscussionLeaveForbidden": "لا يمكنك مغادرة هذه المناقشة.",
+    "reviewDiscussionReorderForbidden": "لا يمكنك إعادة ترتيب هذه المناقشات.",
+    "systemManagerRequired": "يقتصر هذا الإجراء على مدير النظام.",
+    "emailNotVerified": "تحقّق من عنوان بريدك الإلكتروني للمتابعة.",
+    "invalidResetToken": "رابط إعادة تعيين كلمة المرور غير صالح أو انتهت صلاحيته. اطلب رابطًا جديدًا.",
+    "invalidOtp": "رمز التحقق غير صحيح.",
+    "otpExpired": "انتهت صلاحية رمز التحقق. اطلب رمزًا جديدًا.",
+    "otpMaxAttempts": "تجاوزت الحد الأقصى للمحاولات. اطلب رمز تحقق جديدًا.",
+    "fileTooLarge": "يتجاوز حجم الملف حد الرفع البالغ 25 ميغابايت."
   },
   "NotFound": {
     "title": "الصفحة غير موجودة",
@@ -463,7 +474,7 @@
       "body": "أُلغيت دعوتك بعد تعيين رئيس تحرير لمجلة {journalTitleAr}."
     },
     "roleInvitation": {
-      "title": "دعوة محرر",
+      "title": "تم دعوتك من قبل المحرر",
       "body": "دعاك {invitedByDisplayName} للانضمام كـ {roleSlug}."
     },
     "roleRemoved": {
@@ -967,6 +978,16 @@
     "saveError": "تعذّر حفظ التغييرات.",
     "empty": "لا توجد مناقشات بعد.",
     "noCandidates": "لا يوجد مشاركون آخرون متاحون.",
+    "anonymousSelectionConflict": "لا يمكن إضافة هذا المشارك إلى المجموعة المختارة في التحكيم المجهول.",
+    "editorialVisibility": "يمكن للمحرّرين المخوّلين بالعمل على هذا البحث الاطّلاع على النقاش. يصل إلى المشاركين إشعار داخل المنصّة عند إرسال رسالة إليهم.",
+    "notificationRecipients": "مستلمو الإشعار داخل المنصّة",
+    "selectRecipient": "اختر مشاركًا آخر على الأقل.",
+    "replyReopens": "سيؤدي إرسال هذا الرد إلى إعادة فتح النقاش.",
+    "replyKeepsClosed": "سيبقى النقاش مغلقًا بعد إرسال هذا الرد.",
+    "linkedDiscussionUnavailable": "هذا النقاش غير متاح. يمكنك تصفّح النقاشات المتاحة لك أدناه.",
+    "discardDraft": "تجاهل المسودة",
+    "removeFile": "إزالة",
+    "removeAttachment": "إزالة المرفق {name}",
     "message": "الرسالة",
     "reply": "الرد",
     "attachments": "المرفقات",

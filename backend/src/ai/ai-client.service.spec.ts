@@ -86,6 +86,17 @@ describe('AiClientService', () => {
     expect(mockedGetClassifier).not.toHaveBeenCalled();
   });
 
+  it('enables corpus reports with only verbatim matching configured', () => {
+    const service = serviceFromEnv({
+      AI_SERVICE_ENABLED: 'true',
+      AI_SERVICE_GRPC_HOST: '127.0.0.1',
+      AI_EXACT_MATCH_ENABLED: 'true',
+    });
+    expect(service.isCorpusSimilarityEnabled()).toBe(true);
+    expect(service.isSimilarityEnabled()).toBe(false);
+    expect(service.isWebSimilarityEnabled()).toBe(false);
+  });
+
   it('maps gRPC ClassifyArticle response', async () => {
     const classifyArticle = jest.fn(
       (

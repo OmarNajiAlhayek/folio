@@ -1580,7 +1580,12 @@ export class UsersService {
           userId: actorUserId,
           role: { slug: ROLE_SLUGS.SYSTEM_MANAGER },
         });
-        if (!system) throw new ForbiddenException('System manager required');
+        if (!system) {
+          throw new ForbiddenException({
+            message: 'System manager required',
+            code: 'SYSTEM_MANAGER_REQUIRED',
+          });
+        }
         const role = await em
           .getRepository(Role)
           .findOneByOrFail({ slug: ROLE_SLUGS.JOURNAL_MANAGER });

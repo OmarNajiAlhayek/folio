@@ -228,6 +228,31 @@ type Thread = {
         .auth(editor.token, { type: 'bearer' })
         .send({ closed: true })
         .expect(204);
+      for (const [viewer, replyReopensDiscussion] of [
+        [reviewer, false],
+        [editor, true],
+      ] as const) {
+        await browser()
+          .get(`${reviewPath()}/${thread.id}`)
+          .auth(viewer.token, { type: 'bearer' })
+          .expect(200)
+          .expect((res) =>
+            expect(res.body).toMatchObject({
+              closed: true,
+              replyReopensDiscussion,
+            }),
+          );
+      }
+      await browser()
+        .post(`${reviewPath()}/${thread.id}/messages`)
+        .auth(reviewer.token, { type: 'bearer' })
+        .send({ body: 'Still closed.' })
+        .expect(201);
+      await browser()
+        .get(`${reviewPath()}/${thread.id}`)
+        .auth(reviewer.token, { type: 'bearer' })
+        .expect(200)
+        .expect((res) => expect(res.body).toMatchObject({ closed: true }));
       const reply = await browser()
         .post(`${reviewPath()}/${thread.id}/messages`)
         .auth(editor.token, { type: 'bearer' })
@@ -263,6 +288,7 @@ type Thread = {
             closed: false,
             messages: [
               thread.messages[0],
+              { body: 'Still closed.' },
               { id: replyId, body: 'Editor reply.' },
             ],
           }),
@@ -497,6 +523,18 @@ type Thread = {
       await submissions.update(submission.id, {
         reviewMethod: SubmissionReviewMethod.OPEN,
       });
+      const candidates = await browser()
+        .get(`${path()}/candidates?stage=review`)
+        .auth(author.token, { type: 'bearer' })
+        .expect(200);
+      expect(candidates.body).toContainEqual(
+        expect.objectContaining({ id: reviewer.id }),
+      );
+      expect(
+        (
+          candidates.body as Array<{ incompatibleParticipantIds?: string[] }>
+        ).every((candidate) => !candidate.incompatibleParticipantIds?.length),
+      ).toBe(true);
       const response = await browser()
         .post(path())
         .auth(author.token, { type: 'bearer' })
@@ -549,6 +587,105 @@ type Thread = {
           participantIds: [author.id, reviewer.id],
         })
         .expect(400);
+    });
+
+    it('describes anonymous recipient conflicts and allows only current-round creation', async () => {
+      const asEditor = { type: 'bearer' } as const;
+      const candidates = await browser()
+        .get(`${path()}/candidates?stage=review`)
+        .auth(editor.token, asEditor)
+        .expect(200);
+      expect(candidates.body).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: author.id,
+            incompatibleParticipantIds: expect.arrayContaining([
+              reviewer.id,
+              otherReviewer.id,
+            ]) as unknown as string[],
+          }),
+          expect.objectContaining({
+            id: reviewer.id,
+            incompatibleParticipantIds: expect.arrayContaining([
+              author.id,
+              otherReviewer.id,
+            ]) as unknown as string[],
+          }),
+        ]),
+      );
+
+      const draft = {
+        subject: 'Question in round one',
+        body: 'Please clarify the methodology.',
+        requestId: randomUUID(),
+        participantIds: [reviewer.id],
+      };
+      const created = await browser()
+        .post(reviewPath())
+        .auth(editor.token, asEditor)
+        .send(draft)
+        .expect(201);
+      const threadId = (created.body as Thread).id;
+      const assignmentPath = `/api/v1/assignments/${assignment.slug}`;
+      await browser()
+        .get(assignmentPath)
+        .auth(reviewer.token, asEditor)
+        .expect(200)
+        .expect((res) =>
+          expect(res.body).toMatchObject({ discussionCanCreate: true }),
+        );
+
+      const submissions = data.getRepository(Submission);
+      await submissions.update(submission.id, { revisionRound: 1 });
+      try {
+        await browser()
+          .get(assignmentPath)
+          .auth(reviewer.token, asEditor)
+          .expect(200)
+          .expect((res) =>
+            expect(res.body).toMatchObject({ discussionCanCreate: false }),
+          );
+        await browser()
+          .post(reviewPath())
+          .auth(editor.token, asEditor)
+          .send(draft)
+          .expect(201)
+          .expect((res) => expect(res.body).toMatchObject({ id: threadId }));
+        await browser()
+          .post(reviewPath())
+          .auth(editor.token, asEditor)
+          .send({ ...draft, requestId: randomUUID() })
+          .expect(409);
+        await browser()
+          .post(path())
+          .auth(editor.token, asEditor)
+          .send({
+            ...draft,
+            stage: 'review',
+            expectedRound: '0',
+            requestId: randomUUID(),
+          })
+          .expect(409);
+        await browser()
+          .post(`${reviewPath()}/${threadId}/messages`)
+          .auth(reviewer.token, asEditor)
+          .send({ body: 'Answer in the previous round.' })
+          .expect(201);
+        await browser()
+          .post(path())
+          .auth(editor.token, asEditor)
+          .send({
+            ...draft,
+            stage: 'review',
+            expectedRound: '1',
+            participantIds: [author.id],
+            requestId: randomUUID(),
+          })
+          .expect(201)
+          .expect((res) => expect(res.body).toMatchObject({ round: 1 }));
+      } finally {
+        await submissions.update(submission.id, { revisionRound: 0 });
+      }
     });
   },
 );

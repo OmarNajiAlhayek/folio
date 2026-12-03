@@ -36,7 +36,7 @@ async function sleepForRevisionTimestamp(): Promise<void> {
   await new Promise((r) => setTimeout(r, 25));
 }
 
-async function addRevisionManuscriptAfterNote(options: {
+export async function addRevisionManuscriptAfterNote(options: {
   submissionsService: SeedContext['submissionsService'];
   submissionSlug: string;
   authorReq: RequestUser;

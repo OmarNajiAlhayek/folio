@@ -8,6 +8,7 @@ import { Review } from '../entities/review.entity';
 import { SubmissionFile } from '../entities/submission-file.entity';
 import { Submission } from '../entities/submission.entity';
 import { assertNoDiscussionsBeforeReset } from './protect-discussions';
+import { CATALOG_SAMPLE_PREFIX } from './catalog-content';
 import { SAMPLE_TITLE_PREFIX } from './sample-content';
 import { clearUploadFiles, uploadRoot } from './sample-files';
 
@@ -59,15 +60,14 @@ export async function resetSampleSubmissions(
   const sampleSubs = await subRepo.find({
     where: [
       { title: Like(`${SAMPLE_TITLE_PREFIX}%`) },
+      { title: Like(`${CATALOG_SAMPLE_PREFIX}%`) },
       { title: Like('[DEMO]%') },
     ],
     select: ['id'],
   });
   const ids = sampleSubs.map((s) => s.id);
   if (ids.length === 0) {
-    console.log(
-      'SEED_RESET_SAMPLE: no [Demo] / [SAMPLE] / [DEMO] submissions to remove',
-    );
+    console.log('SEED_RESET_SAMPLE: no demo submissions to remove');
     return;
   }
 

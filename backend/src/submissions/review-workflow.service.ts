@@ -626,7 +626,10 @@ export class ReviewWorkflowService {
     if (sub) {
       payload.submission = submissionToViewerJson(sub, 'reviewer', a);
       if (sub.journal) {
-        payload.journal = { titleEn: sub.journal.titleEn, titleAr: sub.journal.titleAr };
+        payload.journal = {
+          titleEn: sub.journal.titleEn,
+          titleAr: sub.journal.titleAr,
+        };
       }
     }
     return payload;
@@ -637,7 +640,12 @@ export class ReviewWorkflowService {
   ): Promise<Array<Record<string, unknown>>> {
     const rows = await this.assignmentsRepo.find({
       where: { reviewerId },
-      relations: ['submission', 'submission.files', 'submission.author', 'submission.journal'],
+      relations: [
+        'submission',
+        'submission.files',
+        'submission.author',
+        'submission.journal',
+      ],
       order: { assignedAt: 'DESC' },
     });
     return rows.map((a) => this.assignmentToReviewerListJson(a));
@@ -671,6 +679,11 @@ export class ReviewWorkflowService {
     }
     const payload = this.assignmentToReviewerListJson(assignment);
     const { review, submission } = assignment;
+    payload.discussionCanCreate =
+      !!submission &&
+      assignment.round === submission.revisionRound &&
+      (assignment.status === AssignmentStatus.ACCEPTED ||
+        assignment.status === AssignmentStatus.COMPLETED);
     if (review) {
       payload.review = {
         id: review.id,

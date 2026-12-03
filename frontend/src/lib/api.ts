@@ -6,6 +6,7 @@ import {
   readResponseText,
   setApiUnauthorizedHandler,
 } from '@/lib/api-response';
+import { browserUuid } from '@/lib/browser-uuid';
 import { captureCsrfFromApiResponse, getCsrfToken } from '@/lib/csrf-token';
 
 export { ApiError, setApiUnauthorizedHandler } from '@/lib/api-response';
@@ -126,7 +127,7 @@ function withAuthFetchInit(
 ): RequestInit {
   const headers = new Headers(options.headers);
   if (!headers.has(REQUEST_ID_HEADER)) {
-    headers.set(REQUEST_ID_HEADER, crypto.randomUUID());
+    headers.set(REQUEST_ID_HEADER, browserUuid());
   }
   const method = (options.method ?? 'GET').toUpperCase();
   if (needsCsrfForRequest(path, method)) {

@@ -168,7 +168,7 @@ export async function ensureUser(
   return user;
 }
 
-function devOrcid(serial: number): string {
+export function devOrcid(serial: number): string {
   const fifteen = String(serial).padStart(15, '0');
   const raw = `${fifteen}${orcidCheckCharacter(fifteen)}`;
   return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}-${raw.slice(12)}`;
