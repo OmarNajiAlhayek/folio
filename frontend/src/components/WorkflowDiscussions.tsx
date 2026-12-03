@@ -166,14 +166,14 @@ function DiscussionForm({
         !incompatibleSelection));
 
   function edit(patch: Partial<DiscussionDraft>) {
-    drafts.update(draftKey, { ...patch, requestId: null });
+    drafts?.update(draftKey, { ...patch, requestId: null });
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSend) return;
     const idempotencyKey = requestId ?? browserUuid();
-    drafts.update(draftKey, { busy: true, requestId: idempotencyKey });
+    drafts?.update(draftKey, { busy: true, requestId: idempotencyKey });
     const data = new FormData();
     data.set('body', body.trim());
     data.set('requestId', idempotencyKey);
@@ -192,10 +192,10 @@ function DiscussionForm({
         method: 'POST',
         body: data,
       });
-      drafts.update(draftKey, null);
+      drafts?.update(draftKey, null);
       onSaved(discussionId ?? saved.id);
     } catch (error) {
-      drafts.update(draftKey, { busy: false });
+      drafts?.update(draftKey, { busy: false });
       showError(error, t('saveError'), { id: 'workflow-discussion-save' });
     }
   }
