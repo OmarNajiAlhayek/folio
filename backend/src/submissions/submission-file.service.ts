@@ -406,10 +406,11 @@ export class SubmissionFileService {
     }
 
     try {
+      const originalName = this.decodeOriginalFilename(file.originalname);
       const saved = await this.persistSubmissionFile({
         submissionId: s.id,
         source: { type: 'path', path: tempPath },
-        originalName: file.originalname,
+        originalName,
         kind,
         sizeBytes: file.size,
       });
@@ -715,10 +716,11 @@ export class SubmissionFileService {
       });
     }
     try {
+      const originalName = this.decodeOriginalFilename(file.originalname);
       const saved = await this.persistSubmissionFile({
         submissionId: assignment.submissionId,
         source: { type: 'path', path: file.path },
-        originalName: file.originalname,
+        originalName,
         kind,
         sizeBytes: file.size,
       });
@@ -867,5 +869,19 @@ export class SubmissionFileService {
       });
     }
     await this.removeSubmissionFileRowsThenUnlink([file]);
+  }
+
+  /**
+   * Multer/busboy decodes multipart filenames as latin1 by default; re-decode
+   * as UTF-8 when valid so non-ASCII (e.g. Arabic) filenames are preserved.
+   */
+  private decodeOriginalFilename(raw: string): string {
+    const latin = Buffer.from(raw, 'latin1').toString('utf8');
+    return (
+      (latin.includes('\uFFFD') ? raw : latin)
+        .normalize('NFC')
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\x00-\x1f\x7f]/g, '')
+    );
   }
 }
