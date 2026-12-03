@@ -1,18 +1,21 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
   Controller,
   useFieldArray,
   useForm,
+  type ControllerRenderProps,
   type FieldErrors,
   type Resolver,
 } from 'react-hook-form';
@@ -46,6 +49,7 @@ import {
   rhfErrorsToBulletMessage,
   rhfErrorsToFieldErrorSet,
   schemaFieldToUiErrorKey,
+  type FieldInputVariant,
 } from '@/lib/submission-field-errors';
 import type { z } from 'zod';
 import {
@@ -59,6 +63,7 @@ import {
 
 import { SubmissionJournalPicker } from '@/components/submission-journal-picker';
 import { SubmissionSectionPicker } from '@/components/submission-section-picker';
+import declarationStatements from '../../../../../messages/submission-declarations.json';
 
 type MetadataPayload = z.infer<typeof createSubmissionSchema>;
 
@@ -204,6 +209,140 @@ type SubmissionMetadataFormValues = {
   aiUsageStatement: string;
   contributors: ContributorRow[];
 };
+
+const DECLARATION_FIELDS = [
+  {
+    name: 'fundingStatement',
+    label: 'fundingStatement',
+    placeholder: 'fundingPlaceholder',
+    presetLabel: 'declarationNoFunding',
+    rows: 3,
+  },
+  {
+    name: 'conflictOfInterestStatement',
+    label: 'conflictOfInterest',
+    placeholder: 'coiPlaceholder',
+    presetLabel: 'declarationNoConflict',
+    rows: 2,
+  },
+  {
+    name: 'ethicalApprovalReference',
+    label: 'ethicalApproval',
+    placeholder: 'ethicalPlaceholder',
+    presetLabel: 'declarationEthicsNotApplicable',
+    rows: undefined,
+  },
+  {
+    name: 'aiUsageStatement',
+    label: 'aiUsage',
+    placeholder: 'aiPlaceholder',
+    presetLabel: 'declarationAiNotUsed',
+    rows: 2,
+  },
+] as const;
+
+type DeclarationConfig = (typeof DECLARATION_FIELDS)[number];
+type DeclarationFieldName = DeclarationConfig['name'];
+
+function DeclarationField({
+  config,
+  field,
+  invalid,
+  inputVariant,
+  onChange,
+}: {
+  config: DeclarationConfig;
+  field: ControllerRenderProps<
+    SubmissionMetadataFormValues,
+    DeclarationFieldName
+  >;
+  invalid: boolean;
+  inputVariant: FieldInputVariant;
+  onChange: () => void;
+}) {
+  const t = useTranslations('SubmissionWorkflow');
+  const locale = useLocale() === 'ar' ? 'ar' : 'en';
+  const id = useId();
+  const manualText = useRef('');
+  const [manualSelected, setManualSelected] = useState(false);
+  const presetSelected =
+    !manualSelected &&
+    (field.value === declarationStatements.ar[field.name] ||
+      field.value === declarationStatements.en[field.name]);
+
+  function update(value: string) {
+    field.onChange(value);
+    onChange();
+  }
+
+  const inputProps = {
+    ...field,
+    id,
+    onChange: (
+      event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+    ) => {
+      setManualSelected(true);
+      update(event.target.value);
+    },
+    placeholder: t(config.placeholder),
+    readOnly: presetSelected,
+    'aria-invalid': invalid,
+    className: fieldInputCls(
+      invalid,
+      inputVariant,
+      'w-full placeholder:text-ink/35 read-only:bg-ink/5',
+    ),
+  };
+
+  return (
+    <div
+      className="space-y-2 text-sm"
+      data-field-error={schemaFieldToUiErrorKey(field.name)}
+    >
+      <label id={`${id}-label`} htmlFor={id} className="font-medium">
+        {t(config.label)}
+      </label>
+      <div
+        role="radiogroup"
+        aria-labelledby={`${id}-label`}
+        className="flex flex-wrap gap-x-4 gap-y-2 text-ink/75"
+      >
+        <label className="inline-flex cursor-pointer items-center gap-2">
+          <input
+            type="radio"
+            name={`${id}-mode`}
+            checked={presetSelected}
+            className="accent-accent"
+            onChange={() => {
+              manualText.current = field.value;
+              setManualSelected(false);
+              update(declarationStatements[locale][field.name]);
+            }}
+          />
+          {t(config.presetLabel)}
+        </label>
+        <label className="inline-flex cursor-pointer items-center gap-2">
+          <input
+            type="radio"
+            name={`${id}-mode`}
+            checked={!presetSelected}
+            className="accent-accent"
+            onChange={() => {
+              setManualSelected(true);
+              update(manualText.current);
+            }}
+          />
+          {t('declarationManual')}
+        </label>
+      </div>
+      {config.rows ? (
+        <textarea {...inputProps} rows={config.rows} />
+      ) : (
+        <Input {...inputProps} error={invalid} />
+      )}
+    </div>
+  );
+}
 
 function defaultContributorRow(
   sortOrder = 0,
@@ -371,12 +510,6 @@ export const SubmissionMetadataForm = forwardRef<
         keywordsAr:
           serializeKeywords(keywordsWithDraft(keywordTagsAr, keywordDraftAr)) ||
           undefined,
-        fundingStatement: v.fundingStatement.trim() || undefined,
-        conflictOfInterestStatement:
-          v.conflictOfInterestStatement.trim() || undefined,
-        ethicalApprovalReference:
-          v.ethicalApprovalReference.trim() || undefined,
-        aiUsageStatement: v.aiUsageStatement.trim() || undefined,
         articleType: v.articleType || undefined,
         contributors: v.contributors.map((c, i) => ({
           fullName: c.fullName.trim(),
@@ -832,15 +965,14 @@ export const SubmissionMetadataForm = forwardRef<
       }
 
       if (stepNum === 4) {
-        if (!getValues().originalityConfirmed) {
-          setError('originalityConfirmed', {
-            type: 'manual',
-            message: tNew('validationOriginalityRequired'),
-          });
-          fieldErrors.add('originality');
-          setFirst(tNew('validationOriginalityRequired'));
-        } else {
-          clearErrors('originalityConfirmed');
+        if (!(await trigger(DECLARATION_FIELDS.map(({ name }) => name)))) {
+          for (const { name } of DECLARATION_FIELDS) {
+            const err = getFieldState(name).error?.message;
+            if (err) {
+              setFirst(err);
+              fieldErrors.add(schemaFieldToUiErrorKey(name));
+            }
+          }
         }
       }
 
@@ -1349,128 +1481,61 @@ export const SubmissionMetadataForm = forwardRef<
       ) : null}
 
       {showDeclarationsSection ? (
-        <>
-          <div>
-            {!wizardStep ? (
+        <div>
+          {!wizardStep ? (
+            <>
               <h3 className="font-serif text-lg font-semibold text-ink">
-                {t('sectionFunding')}
+                {t('sectionDeclarations')}
               </h3>
-            ) : null}
-            <label
-              className={`flex flex-col gap-1 text-sm ${wizardStep ? '' : 'mt-3'}`}
-            >
-              <span className="text-ink/80">{t('fundingStatement')}</span>
-              <textarea
-                {...register('fundingStatement')}
-                rows={3}
-                placeholder={t('fundingPlaceholder')}
-                className={
-                  wizardStep
-                    ? fieldInputCls(
-                        false,
-                        inputVariant,
-                        'placeholder:text-ink/35',
-                      )
-                    : 'rounded-md border border-ink/15 bg-surface px-3 py-2 outline-none placeholder:text-ink/35 focus:border-accent'
-                }
-              />
-            </label>
-          </div>
-
-          <div>
-            {!wizardStep ? (
-              <>
-                <h3 className="font-serif text-lg font-semibold text-ink">
-                  {t('sectionDeclarations')}
-                </h3>
-                <p className="mt-1 text-sm text-ink/65">
-                  {t('sectionDeclarationsHint')}
-                </p>
-              </>
-            ) : null}
-            <div className={`flex flex-col gap-4 ${wizardStep ? '' : 'mt-4'}`}>
-              <label
-                className="flex flex-col gap-1 text-sm"
-                data-field-error="coi"
-              >
-                <span className="font-medium">{t('conflictOfInterest')}</span>
-                <textarea
-                  {...register('conflictOfInterestStatement', {
-                    onChange: () => clearFormErr('coi'),
-                  })}
-                  rows={2}
-                  placeholder={t('coiPlaceholder')}
-                  aria-invalid={hasErr('coi')}
-                  className={fieldInputCls(
-                    hasErr('coi'),
-                    inputVariant,
-                    'placeholder:text-ink/35',
-                  )}
-                />
-              </label>
-              <label
-                className="flex flex-col gap-1 text-sm"
-                data-field-error="ethics"
-              >
-                <span className="font-medium">{t('ethicalApproval')}</span>
-                <Input
-                  {...register('ethicalApprovalReference', {
-                    onChange: () => clearFormErr('ethics'),
-                  })}
-                  placeholder={t('ethicalPlaceholder')}
-                  error={hasErr('ethics')}
-                  aria-invalid={hasErr('ethics')}
-                  className={fieldInputCls(
-                    hasErr('ethics'),
-                    inputVariant,
-                    'placeholder:text-ink/35',
-                  )}
-                />
-              </label>
-              <label
-                className="flex flex-col gap-1 text-sm"
-                data-field-error="aiUsage"
-              >
-                <span className="font-medium">{t('aiUsage')}</span>
-                <textarea
-                  {...register('aiUsageStatement', {
-                    onChange: () => clearFormErr('aiUsage'),
-                  })}
-                  rows={2}
-                  placeholder={t('aiPlaceholder')}
-                  aria-invalid={hasErr('aiUsage')}
-                  className={fieldInputCls(
-                    hasErr('aiUsage'),
-                    inputVariant,
-                    'placeholder:text-ink/35',
-                  )}
-                />
-              </label>
-              <div data-field-error="originality">
+              <p className="mt-1 text-sm text-ink/65">
+                {t('sectionDeclarationsHint')}
+              </p>
+            </>
+          ) : null}
+          <div className={`flex flex-col gap-4 ${wizardStep ? '' : 'mt-4'}`}>
+            {DECLARATION_FIELDS.map((config) => {
+              const errorKey = schemaFieldToUiErrorKey(config.name);
+              return (
                 <Controller
-                  name="originalityConfirmed"
+                  key={config.name}
+                  name={config.name}
                   control={control}
                   render={({ field }) => (
-                    <Checkbox
-                      id="submission-originality-confirmed"
-                      label={t('originalityConfirm')}
-                      checked={field.value}
-                      onCheckedChange={(checked) => {
-                        field.onChange(checked);
-                        clearFormErr('originality');
-                      }}
-                      className={`${
-                        hasErr('originality')
-                          ? 'border-red-400 ring-1 ring-red-500/15'
-                          : 'border-transparent'
-                      } bg-transparent p-2 hover:bg-ink/[0.02]`}
+                    <DeclarationField
+                      config={config}
+                      field={field}
+                      invalid={hasErr(errorKey)}
+                      inputVariant={inputVariant}
+                      onChange={() => clearFormErr(errorKey)}
                     />
                   )}
                 />
-              </div>
+              );
+            })}
+            <div data-field-error="originality">
+              <Controller
+                name="originalityConfirmed"
+                control={control}
+                render={({ field }) => (
+                  <Checkbox
+                    id="submission-originality-confirmed"
+                    label={t('originalityConfirm')}
+                    checked={field.value}
+                    onCheckedChange={(checked) => {
+                      field.onChange(checked);
+                      clearFormErr('originality');
+                    }}
+                    className={`${
+                      hasErr('originality')
+                        ? 'border-red-400 ring-1 ring-red-500/15'
+                        : 'border-transparent'
+                    } bg-transparent p-2 hover:bg-ink/[0.02]`}
+                  />
+                )}
+              />
             </div>
           </div>
-        </>
+        </div>
       ) : null}
 
       {!hideSaveButton ? (

@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import type { Client } from 'typesense';
+import { ILike, In, Not, IsNull, Repository } from 'typeorm';
+import { Errors, type Client } from 'typesense';
 import type { CollectionCreateSchema } from 'typesense/lib/Typesense/Collections';
 import { TYPESENSE_CLIENT } from './typesense.client';
 import type {
@@ -22,7 +22,6 @@ import { clampPublicationCatalogPagination } from '../submissions/publication-ca
 const COLLECTION_SCHEMA = {
   name: 'publications',
   fields: [
-    { name: 'id', type: 'string' as const },
     { name: 'slug', type: 'string' as const, index: false as const },
     { name: 'title', type: 'string' as const },
     { name: 'titleAr', type: 'string' as const, optional: true as const },
@@ -63,7 +62,7 @@ const QUERY_BY_WEIGHTS = '4,3,4,3,2,2,1';
 export class SearchService {
   private readonly logger = new Logger(SearchService.name);
   private readonly collectionName: string;
-  private collectionReady = false;
+  private rebuildingIndex = false;
 
   constructor(
     @Optional()
@@ -101,22 +100,41 @@ export class SearchService {
     return this.client !== null;
   }
 
-  async ensureCollection(): Promise<void> {
+  private collectionFor(journalSlug?: string): string {
+    return journalSlug
+      ? `${this.collectionName}__journal_${journalSlug}`
+      : this.collectionName;
+  }
+
+  async ensureJournalCollections(): Promise<void> {
     if (!this.client) return;
-    const schema = { ...COLLECTION_SCHEMA, name: this.collectionName };
+    for (const slug of (await this.journalSlugById()).values()) {
+      await this.ensureCollection(slug);
+      await this.ensureAnalyticsRules(slug);
+    }
+  }
+
+  async ensureCollection(journalSlug?: string): Promise<void> {
+    const name = this.collectionFor(journalSlug);
+    const collection = await this.ensureCollectionSchema({
+      ...COLLECTION_SCHEMA,
+      name,
+    });
+    if (collection) await this.addMissingFields(name, collection);
+  }
+
+  private async ensureCollectionSchema(schema: CollectionCreateSchema) {
+    if (!this.client) return;
     try {
-      const existing = await this.client
-        .collections(this.collectionName)
-        .retrieve();
-      this.collectionReady = true;
-      this.logger.log(
-        `Typesense collection "${this.collectionName}" already exists`,
-      );
-      await this.addMissingFields(existing);
-    } catch {
-      await this.client.collections().create(schema as CollectionCreateSchema);
-      this.collectionReady = true;
-      this.logger.log(`Typesense collection "${this.collectionName}" created`);
+      return await this.client.collections(schema.name).retrieve();
+    } catch (err) {
+      if (!(err instanceof Errors.ObjectNotFound)) throw err;
+    }
+    try {
+      return await this.client.collections().create(schema);
+    } catch (err) {
+      if (!(err instanceof Errors.ObjectAlreadyExists)) throw err;
+      return this.client.collections(schema.name).retrieve();
     }
   }
 
@@ -126,9 +144,12 @@ export class SearchService {
    * result. Adding fields is safe and additive; documents backfill on the next
    * reindex (`POST /search/reindex`).
    */
-  private async addMissingFields(existing: {
-    fields?: Array<{ name: string }>;
-  }): Promise<void> {
+  private async addMissingFields(
+    name: string,
+    existing: {
+      fields?: Array<{ name: string }>;
+    },
+  ): Promise<void> {
     if (!this.client) return;
     const present = new Set((existing.fields ?? []).map((f) => f.name));
     const missing = COLLECTION_SCHEMA.fields.filter(
@@ -136,17 +157,17 @@ export class SearchService {
     );
     if (missing.length === 0) return;
     try {
-      await this.client.collections(this.collectionName).update({
+      await this.client.collections(name).update({
         fields: missing.map((f) => ({ ...f, optional: true })),
       } as never);
       this.logger.log(
-        `Typesense collection "${this.collectionName}" gained field(s): ${missing
+        `Typesense collection "${name}" gained field(s): ${missing
           .map((f) => f.name)
           .join(', ')} — run a reindex to populate them`,
       );
     } catch (err) {
       this.logger.warn(
-        `Could not add field(s) to "${this.collectionName}": ${
+        `Could not add field(s) to "${name}": ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -158,6 +179,9 @@ export class SearchService {
     authorDisplayName: string,
   ): Promise<void> {
     if (!this.client) return;
+    const journalSlug = (await this.journalSlugById()).get(
+      submission.journalId,
+    );
     const doc: PublicationDocument = {
       id: submission.id,
       slug: submission.slug ?? '',
@@ -168,36 +192,51 @@ export class SearchService {
       keywords: submission.keywords ?? '',
       keywordsAr: submission.keywordsAr ?? '',
       authorDisplayName,
-      journalSlug:
-        (await this.journalSlugById()).get(submission.journalId) ?? '',
+      journalSlug: journalSlug ?? '',
       articleType: submission.articleType ?? '',
       publishedAt: submission.publishedAt
         ? submission.publishedAt.getTime()
         : Date.now(),
     };
-    await this.client
-      .collections(this.collectionName)
-      .documents()
-      .upsert(doc as unknown as Record<string, unknown>);
+    const collections = [this.collectionName];
+    if (journalSlug) collections.push(this.collectionFor(journalSlug));
+    const client = this.client;
+    await Promise.all(
+      collections.map((name) =>
+        client.collections<PublicationDocument>(name).documents().upsert(doc),
+      ),
+    );
   }
 
-  async deleteDocument(id: string): Promise<void> {
+  async deleteDocument(id: string, journalId?: string): Promise<void> {
     if (!this.client) return;
-    try {
-      await this.client.collections(this.collectionName).documents(id).delete();
-    } catch (err) {
-      this.logger.warn(`Failed to delete document ${id}: ${String(err)}`);
-    }
+    const journalSlug = journalId
+      ? (await this.journalSlugById()).get(journalId)
+      : undefined;
+    const collections = [this.collectionName];
+    if (journalSlug) collections.push(this.collectionFor(journalSlug));
+    const client = this.client;
+    await Promise.all(
+      collections.map((name) =>
+        client
+          .collections(name)
+          .documents(id)
+          .delete({ ignore_not_found: true }),
+      ),
+    );
   }
 
-  async getStatus(): Promise<{
+  async getStatus(journalSlug?: string): Promise<{
     enabled: boolean;
     collectionReady: boolean;
     documentCount?: number;
   }> {
     if (!this.client) return { enabled: false, collectionReady: false };
+    if (this.rebuildingIndex) return { enabled: true, collectionReady: false };
     try {
-      const col = await this.client.collections(this.collectionName).retrieve();
+      const col = await this.client
+        .collections(this.collectionFor(journalSlug))
+        .retrieve();
       return {
         enabled: true,
         collectionReady: true,
@@ -212,18 +251,47 @@ export class SearchService {
     if (!this.client) return;
     try {
       await this.client.collections(this.collectionName).delete();
-      this.collectionReady = false;
       this.logger.log(`Typesense collection "${this.collectionName}" dropped`);
     } catch (err) {
       this.logger.warn(`Failed to drop collection: ${String(err)}`);
     }
   }
 
+  async rebuildIndex(bootstrap: () => Promise<void>): Promise<void> {
+    if (!this.client) return;
+    const names = [
+      this.collectionName,
+      ...[...(await this.journalSlugById()).values()].map((slug) =>
+        this.collectionFor(slug),
+      ),
+    ];
+    const client = this.client;
+    this.rebuildingIndex = true;
+    try {
+      const results = await Promise.allSettled(
+        names.map((name) =>
+          client
+            .collections(name)
+            .documents()
+            .delete({
+              filter_by: `publishedAt:>=${-8.64e15}`,
+            }),
+        ),
+      );
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      await bootstrap();
+    } finally {
+      this.rebuildingIndex = false;
+    }
+  }
+
   // ── Analytics ─────────────────────────────────────────────────────────────
 
   /** Creates/updates the popular-queries and no-hits analytics rules. */
-  async ensureAnalyticsRules(): Promise<void> {
+  async ensureAnalyticsRules(journalSlug?: string): Promise<void> {
     if (!this.client) return;
+    const name = this.collectionFor(journalSlug);
     // The typesense-js v3 client types don't fully expose the analytics API,
     // so we cast to access it.
     const analytics = (
@@ -237,26 +305,24 @@ export class SearchService {
     ).analytics;
 
     try {
-      await analytics.rules().upsert(`${this.collectionName}-popular-queries`, {
-        type: 'popular_queries',
-        params: {
-          source: { collections: [this.collectionName] },
-          destination: {
-            collection: `${this.collectionName}_popular_queries`,
+      for (const type of ['popular_queries', 'nohits_queries']) {
+        const destination = `${name}_${type}`;
+        await this.ensureCollectionSchema({
+          name: destination,
+          fields: [
+            { name: 'q', type: 'string' },
+            { name: 'count', type: 'int32' },
+          ],
+        });
+        await analytics.rules().upsert(`${name}-${type.replace('_', '-')}`, {
+          type,
+          params: {
+            source: { collections: [name] },
+            destination: { collection: destination },
+            limit: 1000,
           },
-          limit: 1000,
-        },
-      });
-      await analytics.rules().upsert(`${this.collectionName}-nohits-queries`, {
-        type: 'nohits_queries',
-        params: {
-          source: { collections: [this.collectionName] },
-          destination: {
-            collection: `${this.collectionName}_nohits_queries`,
-          },
-          limit: 1000,
-        },
-      });
+        });
+      }
       this.logger.log('Typesense analytics rules ensured');
     } catch (err) {
       this.logger.warn(`Failed to ensure analytics rules: ${String(err)}`);
@@ -291,16 +357,18 @@ export class SearchService {
   }
 
   /** Returns top queries and zero-result queries for the editor analytics view. */
-  async getAnalytics(): Promise<SearchAnalyticsResult> {
+  async getAnalytics(journalSlug?: string): Promise<SearchAnalyticsResult> {
     if (!this.client) return { topQueries: [], noResultQueries: [] };
 
-    const popularColl = `${this.collectionName}_popular_queries`;
-    const nohitsColl = `${this.collectionName}_nohits_queries`;
+    const name = this.collectionFor(journalSlug);
+    const popularColl = `${name}_popular_queries`;
+    const nohitsColl = `${name}_nohits_queries`;
     const searchParams = {
       q: '*',
       query_by: 'q',
       sort_by: 'count:desc',
       per_page: 20,
+      enable_analytics: false,
     };
 
     const [popularResult, nohitsResult] = await Promise.allSettled([
@@ -339,6 +407,9 @@ export class SearchService {
   ): Promise<{ items: Submission[]; total: number }> {
     if (!this.client) {
       return { items: [], total: 0 };
+    }
+    if (this.rebuildingIndex) {
+      throw new Error('Publication search index is rebuilding');
     }
     const { limit, offset } = clampPublicationCatalogPagination(
       pagination?.limit,
@@ -384,6 +455,7 @@ export class SearchService {
       per_page: limit,
       offset,
       prefix: isKeywordSearch, // enable prefix matching for instant-search feel
+      enable_analytics: isKeywordSearch,
       sort_by: isKeywordSearch
         ? '_text_match:desc,publishedAt:desc'
         : 'publishedAt:desc',
@@ -398,7 +470,7 @@ export class SearchService {
     }
 
     const result = await this.client
-      .collections(this.collectionName)
+      .collections(this.collectionFor(filters.journal))
       .documents()
       .search(searchParams as never);
 
@@ -438,26 +510,43 @@ export class SearchService {
     return { items, total };
   }
 
-  async resolvePublicationLabels(
-    ids: string[],
-  ): Promise<Array<{ id: string; slug: string | null; title: string }>> {
+  async resolvePublicationLabels(ids: string[], journalId?: string) {
     const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
     if (unique.length === 0) return [];
-    const rows = await this.submissionsRepo.find({
-      where: { id: In(unique), status: SubmissionStatus.PUBLISHED },
-      select: { id: true, slug: true, title: true },
+    return this.submissionsRepo.find({
+      where: {
+        id: In(unique),
+        status: SubmissionStatus.PUBLISHED,
+        ...(journalId ? { journalId } : {}),
+      },
+      select: { id: true, slug: true, title: true, titleAr: true },
     });
-    return rows.map((row) => ({
-      id: row.id,
-      slug: row.slug,
-      title: row.title,
-    }));
   }
 
-  async getOverrides(): Promise<TypesenseOverrideRule[]> {
+  async searchPublicationLabels(query?: string, journalId?: string) {
+    const term = typeof query === 'string' ? query.trim().slice(0, 200) : '';
+    if (term.length < 2) return [];
+    const match = ILike(`%${term.replace(/[\\%_]/g, '\\$&')}%`);
+    const published = {
+      status: SubmissionStatus.PUBLISHED,
+      slug: Not(IsNull()),
+      ...(journalId ? { journalId } : {}),
+    };
+    return this.submissionsRepo.find({
+      where: [
+        { ...published, title: match },
+        { ...published, titleAr: match },
+      ],
+      select: { id: true, slug: true, title: true, titleAr: true },
+      order: { publishedAt: 'DESC', id: 'ASC' },
+      take: 8,
+    });
+  }
+
+  async getOverrides(journalSlug?: string): Promise<TypesenseOverrideRule[]> {
     if (!this.client) return [];
     const result = await this.client
-      .collections(this.collectionName)
+      .collections(this.collectionFor(journalSlug))
       .overrides()
       .retrieve();
     return (result.overrides ?? []) as unknown as TypesenseOverrideRule[];
@@ -466,24 +555,28 @@ export class SearchService {
   async upsertOverride(
     id: string,
     body: Omit<TypesenseOverrideRule, 'id'>,
+    journalSlug?: string,
   ): Promise<TypesenseOverrideRule> {
     if (!this.client) throw new Error('Typesense is not enabled');
     const result = await this.client
-      .collections(this.collectionName)
+      .collections(this.collectionFor(journalSlug))
       .overrides()
-      .upsert(id, body as never);
+      .upsert(id, { ...body, filter_curated_hits: true } as never);
     return result as unknown as TypesenseOverrideRule;
   }
 
-  async deleteOverride(id: string): Promise<void> {
+  async deleteOverride(id: string, journalSlug?: string): Promise<void> {
     if (!this.client) throw new Error('Typesense is not enabled');
-    await this.client.collections(this.collectionName).overrides(id).delete();
+    await this.client
+      .collections(this.collectionFor(journalSlug))
+      .overrides(id)
+      .delete();
   }
 
-  async getSynonyms(): Promise<TypesenseSynonym[]> {
+  async getSynonyms(journalSlug?: string): Promise<TypesenseSynonym[]> {
     if (!this.client) return [];
     const result = await this.client
-      .collections(this.collectionName)
+      .collections(this.collectionFor(journalSlug))
       .synonyms()
       .retrieve();
     return (result.synonyms ?? []) as unknown as TypesenseSynonym[];
@@ -492,17 +585,21 @@ export class SearchService {
   async upsertSynonym(
     id: string,
     body: Omit<TypesenseSynonym, 'id'>,
+    journalSlug?: string,
   ): Promise<TypesenseSynonym> {
     if (!this.client) throw new Error('Typesense is not enabled');
     const result = await this.client
-      .collections(this.collectionName)
+      .collections(this.collectionFor(journalSlug))
       .synonyms()
       .upsert(id, body as never);
     return result as unknown as TypesenseSynonym;
   }
 
-  async deleteSynonym(id: string): Promise<void> {
+  async deleteSynonym(id: string, journalSlug?: string): Promise<void> {
     if (!this.client) throw new Error('Typesense is not enabled');
-    await this.client.collections(this.collectionName).synonyms(id).delete();
+    await this.client
+      .collections(this.collectionFor(journalSlug))
+      .synonyms(id)
+      .delete();
   }
 }

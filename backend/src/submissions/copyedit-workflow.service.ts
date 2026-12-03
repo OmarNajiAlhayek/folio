@@ -774,11 +774,13 @@ export class CopyeditWorkflowService {
     });
     this.events.emitPendingNotifications(pending);
     if (this.searchService?.isEnabled()) {
-      void this.searchService.deleteDocument(saved.id).catch((err) => {
-        this.logger.warn(
-          `Failed to drop retracted submission from Typesense: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
+      void this.searchService
+        .deleteDocument(saved.id, saved.journalId)
+        .catch((err) => {
+          this.logger.warn(
+            `Failed to drop retracted submission from Typesense: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
     }
     return saved;
   }

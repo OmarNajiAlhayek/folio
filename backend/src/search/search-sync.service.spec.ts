@@ -15,7 +15,7 @@ describe('SearchSyncService', () => {
   const deleteMock = jest.fn().mockResolvedValue(undefined);
 
   beforeEach(async () => {
-    findMock.mockReset();
+    findMock.mockReset().mockResolvedValue([]);
     upsertMock.mockClear();
     deleteMock.mockClear();
 
@@ -28,6 +28,7 @@ describe('SearchSyncService', () => {
             isEnabled: () => true,
             ensureCollection: jest.fn(),
             ensureAnalyticsRules: jest.fn(),
+            ensureJournalCollections: jest.fn(),
             upsertDocument: upsertMock,
             deleteDocument: deleteMock,
           },

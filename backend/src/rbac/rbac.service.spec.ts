@@ -14,6 +14,11 @@ describe('RbacService', () => {
   let listUserIdsWithPermission: jest.Mock;
   let userRoleFind: jest.Mock;
   let roleRepoFind: jest.Mock;
+  let roleRepo: {
+    find: jest.Mock;
+    create: jest.Mock;
+    save: jest.Mock;
+  };
   let permRepo: {
     find: jest.Mock;
     create: jest.Mock;
@@ -29,6 +34,11 @@ describe('RbacService', () => {
     listUserIdsWithPermission = jest.fn();
     userRoleFind = jest.fn().mockResolvedValue([]);
     roleRepoFind = jest.fn().mockResolvedValue([]);
+    roleRepo = {
+      find: roleRepoFind,
+      create: jest.fn((row: Partial<Role>) => row as Role),
+      save: jest.fn().mockResolvedValue(undefined),
+    };
     permRepo = {
       find: jest.fn().mockResolvedValue([]),
       create: jest.fn((row: Partial<Permission>) => row as Permission),
@@ -43,7 +53,7 @@ describe('RbacService', () => {
       providers: [
         RbacService,
         { provide: getRepositoryToken(Permission), useValue: permRepo },
-        { provide: getRepositoryToken(Role), useValue: { find: roleRepoFind } },
+        { provide: getRepositoryToken(Role), useValue: roleRepo },
         { provide: getRepositoryToken(RolePermission), useValue: rpRepo },
         {
           provide: getRepositoryToken(UserRole),
@@ -260,5 +270,55 @@ describe('RbacService', () => {
         code: 'VALIDATION_ERROR',
       },
     });
+  });
+
+  it('ensureSeed grants journal.edit_issn to system_manager, journal_manager, and editor', async () => {
+    const syncSpy = jest
+      .spyOn(
+        service as unknown as {
+          batchSyncRolePermissions: (
+            matrix: { roleSlug: string; permissionSlugs: string[] }[],
+          ) => Promise<void>;
+        },
+        'batchSyncRolePermissions',
+      )
+      .mockResolvedValue(undefined);
+    roleRepoFind.mockResolvedValue(
+      Object.values(ROLE_SLUGS).map((slug) => ({
+        id: `role-${slug}`,
+        slug,
+        name: slug,
+      })),
+    );
+
+    await service.ensureSeed();
+
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+    const matrix = syncSpy.mock.calls[0][0];
+    const byRole = new Map(
+      matrix.map((entry) => [entry.roleSlug, entry.permissionSlugs]),
+    );
+    for (const roleSlug of [
+      ROLE_SLUGS.SYSTEM_MANAGER,
+      ROLE_SLUGS.JOURNAL_MANAGER,
+      ROLE_SLUGS.EDITOR,
+    ]) {
+      expect(byRole.get(roleSlug)).toContain(
+        PERMISSION_SLUGS.JOURNAL_EDIT_ISSN,
+      );
+    }
+    expect(byRole.get(ROLE_SLUGS.EDITOR)).not.toContain(
+      PERMISSION_SLUGS.JOURNAL_EDIT_TITLES,
+    );
+    for (const roleSlug of [
+      ROLE_SLUGS.SECTION_EDITOR,
+      ROLE_SLUGS.AUTHOR,
+      ROLE_SLUGS.REVIEWER,
+      ROLE_SLUGS.COPYEDITOR,
+    ]) {
+      expect(byRole.get(roleSlug)).not.toContain(
+        PERMISSION_SLUGS.JOURNAL_EDIT_ISSN,
+      );
+    }
   });
 });

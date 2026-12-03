@@ -37,9 +37,9 @@ test.describe('System manager email settings (opt-in)', () => {
     await expect(
       page.getByRole('heading', { name: 'Reminder policy' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Peer review' }).click();
+    await page.getByRole('button', { name: 'Email templates' }).click();
     await expect(
-      page.getByRole('button', { name: 'Copyediting' }),
+      page.getByRole('heading', { name: 'Copyediting' }),
     ).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Copyeditor assignment' }),

@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { CitationStyle } from '../manuscript-styles/citation-style';
 import type { ManuscriptStyleProfile } from '../manuscript-styles/manuscript-style.types';
+import { checkDocxReferences } from './docx-reference-checker';
 
 /**
  * `error` blocks submission; `warning` is shown to the author but does not.
@@ -365,6 +366,8 @@ function parseThemeFonts(themeXml: string | null): ThemeFonts {
 interface ParsedRun {
   text: string;
   props: RunProps;
+  superscript: boolean;
+  footnoteIds: string[];
 }
 
 interface ParsedParagraph {
@@ -375,6 +378,7 @@ interface ParsedParagraph {
   /** Inside a table or text box — not running body text. */
   nested: boolean;
   section: number;
+  numberingId?: number;
 }
 
 interface ParsedSection {
@@ -402,6 +406,7 @@ function walkParagraphs(xml: string): {
     rPr: string;
     text: string;
     inText: boolean;
+    footnoteIds: string[];
   }
   interface ParagraphFrame {
     para: ParsedParagraph;
@@ -484,6 +489,11 @@ function walkParagraphs(xml: string): {
           top.para.direct = parseParaProps(pPr);
           const styleTag = firstTag(pPr, 'w:pStyle');
           top.para.pStyle = styleTag ? attr(styleTag, 'w:val') : undefined;
+          const numberTag = firstTag(pPr, 'w:numId');
+          const levelTag = firstTag(pPr, 'w:ilvl');
+          if (numberTag && (!levelTag || numAttr(levelTag, 'w:val') === 0)) {
+            top.para.numberingId = numAttr(numberTag, 'w:val');
+          }
         }
         break;
       case 'w:sectPr':
@@ -500,12 +510,16 @@ function walkParagraphs(xml: string): {
       case 'w:r':
         if (!top || selfClosing) break;
         if (!closing) {
-          top.run = { rPr: '', text: '', inText: false };
+          top.run = { rPr: '', text: '', inText: false, footnoteIds: [] };
         } else if (top.run) {
           const rStyleTag = firstTag(top.run.rPr, 'w:rStyle');
+          const alignment = firstTag(top.run.rPr, 'w:vertAlign');
           top.para.runs.push({
             text: decodeEntities(top.run.text),
             props: parseRunProps(top.run.rPr),
+            superscript:
+              !!alignment && attr(alignment, 'w:val') === 'superscript',
+            footnoteIds: top.run.footnoteIds,
           });
           top.para.rStyles.push(
             rStyleTag ? attr(rStyleTag, 'w:val') : undefined,
@@ -528,6 +542,12 @@ function walkParagraphs(xml: string): {
       case 'w:tab':
         if (top?.run && !closing) top.run.text += ' ';
         break;
+      case 'w:footnoteReference': {
+        const id = attr(m[0], 'w:id');
+        if (top?.run && !closing && id !== undefined)
+          top.run.footnoteIds.push(id);
+        break;
+      }
       default:
         break;
     }
@@ -714,20 +734,90 @@ function columnAccusative(n: number): string {
   return `${n} أعمدة`;
 }
 
-/**
- * Detects dominant citation style from document body text.
- * Returns 'vancouver' for [1]/[1,2] numbered, 'apa' for (Author, Year) or
- * (المؤلف، 2020), or null when fewer than 3 citations found or style is ambiguous.
- */
-function detectCitationStyle(text: string): CitationStyle | null {
-  const numbered = (text.match(/\[\d[\d,،\s–-]*\]/g) ?? []).length;
-  const authorYear = (
-    text.match(/\([A-ZÀ-Öa-zà-öء-ي][^)]{2,60}[,،]\s*\d{4}[a-zء-ي]?\)/g) ?? []
-  ).length;
-  if (numbered + authorYear < 3) return null;
-  if (numbered > authorYear * 1.5) return 'vancouver';
-  if (authorYear > numbered * 1.5) return 'apa';
-  return null;
+function citationRunText(run: ParsedRun): string {
+  const text = run.text.trim();
+  return run.superscript && /^\p{Nd}+(?:\s*[,،–-]\s*\p{Nd}+)*$/u.test(text)
+    ? `[${text}]`
+    : run.text;
+}
+
+function extractReferenceParagraphs(
+  paragraphs: ParsedParagraph[],
+  footnotesXml: string | null,
+  numberingXml: string | null,
+) {
+  const notes = new Map<string, string>();
+  const starts = new Map<number, number>();
+  const nextNumber = new Map<number, number>();
+  const abstracts = new Map<number, number>();
+  for (const [, tag, xml] of (numberingXml ?? '').matchAll(
+    /(<w:abstractNum(?=\s)[^>]*>)([\s\S]*?)<\/w:abstractNum>/g,
+  )) {
+    const id = numAttr(tag, 'w:abstractNumId');
+    const level = /<w:lvl\s[^>]*w:ilvl="0"[^>]*>([\s\S]*?)<\/w:lvl>/.exec(xml);
+    if (id === undefined || !level) continue;
+    const format = firstTag(level[1], 'w:numFmt');
+    if (format && attr(format, 'w:val') === 'decimal') {
+      abstracts.set(
+        id,
+        numAttr(firstTag(level[1], 'w:start') ?? '', 'w:val') ?? 1,
+      );
+    }
+  }
+  for (const [, tag, xml] of (numberingXml ?? '').matchAll(
+    /(<w:num(?=\s)[^>]*>)([\s\S]*?)<\/w:num>/g,
+  )) {
+    const id = numAttr(tag, 'w:numId');
+    const abstractId = numAttr(firstTag(xml, 'w:abstractNumId') ?? '', 'w:val');
+    const start =
+      abstractId === undefined ? undefined : abstracts.get(abstractId);
+    if (id === undefined || start === undefined) continue;
+    const override =
+      /<w:lvlOverride\s[^>]*w:ilvl="0"[^>]*>([\s\S]*?)<\/w:lvlOverride>/.exec(
+        xml,
+      );
+    starts.set(
+      id,
+      numAttr(
+        firstTag(override?.[1] ?? '', 'w:startOverride') ?? '',
+        'w:val',
+      ) ?? start,
+    );
+  }
+  const footnotes = (footnotesXml ?? '').matchAll(
+    /(<w:footnote(?=\s)[^>]*>)([\s\S]*?)<\/w:footnote>/g,
+  );
+  for (const [, tag, xml] of footnotes) {
+    const id = attr(tag, 'w:id');
+    if (id === undefined || attr(tag, 'w:type')) continue;
+    notes.set(
+      id,
+      walkParagraphs(xml)
+        .paragraphs.map((p) => p.runs.map(citationRunText).join(''))
+        .join('\n'),
+    );
+  }
+  return paragraphs.map((paragraph) => {
+    const id = paragraph.numberingId;
+    const number =
+      id === undefined ? undefined : (nextNumber.get(id) ?? starts.get(id));
+    if (id !== undefined && number !== undefined)
+      nextNumber.set(id, number + 1);
+    return {
+      text: paragraph.runs.map((run) => run.text).join(''),
+      citationText: paragraph.runs
+        .map((run) => {
+          const anchors = run.footnoteIds
+            .map((id) => notes.get(id))
+            .filter(Boolean);
+          return anchors.length
+            ? `${citationRunText(run)}\n${anchors.join('\n')}\n`
+            : citationRunText(run);
+        })
+        .join(''),
+      number,
+    };
+  });
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
@@ -1184,35 +1274,15 @@ export async function checkDocxFormat(
     }
   }
 
-  // ── Citation style (APA vs Vancouver) — heuristic, so advisory only ────────
   if (opts.citationStyle) {
-    const text = running
-      .map((p) => p.runs.map((r) => r.text).join(''))
-      .join('\n');
-    const detected = detectCitationStyle(text);
-    if (opts.citationStyle === 'vancouver' && detected === 'apa') {
-      push({
-        code: 'CITATION_STYLE',
-        message:
-          'Detected APA-style (author–year) citations, but this journal requires Vancouver: numbered citations [1] and references listed in order of first citation',
-        messageAr:
-          'تم اكتشاف أسلوب توثيق APA (مؤلف-سنة)، لكن هذه المجلة تستلزم أسلوب Vancouver: استشهادات مرقّمة [1] وقائمة مراجع مرتّبة بحسب ورودها أول مرة في النص',
-        expected: 'Vancouver [1]',
-        found: 'APA (Author, Year)',
-        severity: 'warning',
-      });
-    } else if (opts.citationStyle === 'apa' && detected === 'vancouver') {
-      push({
-        code: 'CITATION_STYLE',
-        message:
-          'Detected Vancouver-style (numbered) citations, but this journal requires APA: author–year citations (Author, Year) and an alphabetical reference list',
-        messageAr:
-          'تم اكتشاف أسلوب توثيق Vancouver (مرقّم)، لكن هذه المجلة تستلزم أسلوب APA: استشهادات (المؤلف، السنة) وقائمة مراجع مرتّبة أبجدياً',
-        expected: 'APA (Author, Year)',
-        found: 'Vancouver [1]',
-        severity: 'warning',
-      });
-    }
+    const numberingXml =
+      (await zip.file('word/numbering.xml')?.async('string')) ?? null;
+    violations.push(
+      ...checkDocxReferences(
+        extractReferenceParagraphs(running, footnotesXml, numberingXml),
+        opts.citationStyle,
+      ),
+    );
   }
 
   return violations;

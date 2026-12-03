@@ -2,8 +2,9 @@
 
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { ApiErrorState } from '@/components/api-error-state';
 import { ArticlePicker } from '@/components/article-picker';
@@ -15,6 +16,7 @@ import {
   DialogHeader,
 } from '@/components/ui/dialog';
 import { SimpleSelect } from '@/components/ui/select';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   SkeletonBusyRegion,
@@ -27,6 +29,7 @@ import {
   fetchArticleLabels,
   fetchSearchAnalytics,
   fetchSearchOverrides,
+  fetchSearchScopes,
   fetchSearchStatus,
   fetchSearchSynonyms,
   deleteSearchOverride,
@@ -95,16 +98,123 @@ function formatArticleList(
 
 export default function SearchCurationPage() {
   const t = useTranslations('SearchCuration');
+  const locale = useLocale();
   const { data: me, isPending: mePending } = useMe();
   const { resolve: resolveApiError } = useApiErrorMessages();
-
   const canAccess =
-    me?.permissions.includes(PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE) ??
-    false;
-  const canReindex =
-    me?.permissions.includes(PERMISSION_SLUGS.USERS_MANAGE_ROLES) ?? false;
-
+    me?.permissions.includes(PERMISSION_SLUGS.SEARCH_CURATE) ?? false;
+  const [selected, setSelected] = useState<string>();
   const [tab, setTab] = useState<SearchCurationTab>('overrides');
+  const scopes = useQuery({
+    queryKey: ['search-curation-scopes', me?.id],
+    queryFn: fetchSearchScopes,
+    enabled: canAccess,
+    retry: false,
+  });
+
+  if (mePending || (canAccess && scopes.isPending)) return <PageSkeleton />;
+  if (!canAccess || scopes.isError) {
+    return (
+      <ApiErrorState
+        className={submissionQueueShellCls}
+        title={t('title')}
+        message={
+          canAccess
+            ? resolveApiError(scopes.error, t('loadFailed'))
+            : t('forbidden')
+        }
+        error={scopes.error}
+        onRetry={canAccess ? () => void scopes.refetch() : undefined}
+        retryLabel={t('retryLoad')}
+      />
+    );
+  }
+
+  const canManagePlatform = scopes.data?.canManagePlatform ?? false;
+  const options = (scopes.data?.journals ?? []).map((journal) => ({
+    value: journal.slug,
+    label: locale === 'ar' ? journal.titleAr : journal.titleEn,
+  }));
+  if (canManagePlatform)
+    options.unshift({ value: '', label: t('platformScope') });
+  const scope =
+    options.find((option) => option.value === selected) ?? options[0];
+  const backToEditor = me?.permissions.includes(
+    PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
+  );
+
+  return (
+    <main className={submissionQueueShellCls}>
+      <Link
+        href={backToEditor ? '/editor' : '/dashboard'}
+        className="inline-flex items-center gap-1.5 text-sm font-medium text-ink/55 transition hover:text-accent"
+      >
+        <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />
+        {t(backToEditor ? 'backToEditor' : 'backToDashboard')}
+      </Link>
+      <header className="mt-4 border-s-4 border-s-accent/35 ps-5">
+        <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+          {t('title')}
+        </h1>
+      </header>
+      {scope ? (
+        <>
+          <div className="mt-6 rounded-xl border border-ink/10 bg-surface px-4 py-4">
+            <p
+              id="curation-scope-label"
+              className="mb-2 text-sm font-semibold text-ink"
+            >
+              {t('scopeLabel')}
+            </p>
+            {options.length > 1 ? (
+              <SimpleSelect
+                className="sm:max-w-sm"
+                aria-labelledby="curation-scope-label"
+                value={scope.value}
+                options={options}
+                onValueChange={setSelected}
+              />
+            ) : (
+              <p className="text-sm text-ink" dir="auto">
+                {scope.label}
+              </p>
+            )}
+            <p className="mt-2 text-sm text-ink/65">
+              {t(scope.value ? 'journalScopeHint' : 'platformScopeHint')}
+            </p>
+          </div>
+          <CurationWorkspace
+            key={scope.value}
+            journal={scope.value || undefined}
+            canReindex={canManagePlatform && !scope.value}
+            tab={tab}
+            onTabChange={setTab}
+          />
+        </>
+      ) : (
+        <p className={cn(EMPTY_STATE_CLS, 'mt-6')} role="status">
+          {t('noAssignedJournals')}
+        </p>
+      )}
+    </main>
+  );
+}
+
+function CurationWorkspace({
+  journal,
+  canReindex,
+  tab,
+  onTabChange,
+}: {
+  journal?: string;
+  canReindex: boolean;
+  tab: SearchCurationTab;
+  onTabChange: (tab: SearchCurationTab) => void;
+}) {
+  const t = useTranslations('SearchCuration');
+  const locale = useLocale();
+  const { resolve: resolveApiError } = useApiErrorMessages();
+
   const [disabled, setDisabled] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
     null,
@@ -141,40 +251,54 @@ export default function SearchCurationPage() {
   const [reindexing, setReindexing] = useState(false);
   const [reindexMsg, setReindexMsg] = useState<string | null>(null);
 
-  const refreshLabels = useCallback(async (overrideList: SearchOverride[]) => {
-    const ids = collectOverrideArticleIds(overrideList);
-    if (ids.length === 0) {
-      setArticleLabels(new Map());
-      return;
-    }
-    try {
-      const labels = await fetchArticleLabels(ids);
-      setArticleLabels(labelsToMap(labels));
-    } catch {
-      /* non-fatal — ids remain as fallback */
-    }
-  }, []);
+  const refreshLabels = useCallback(
+    async (overrideList: SearchOverride[]) => {
+      const ids = collectOverrideArticleIds(overrideList);
+      if (ids.length === 0) {
+        setArticleLabels(new Map());
+        return;
+      }
+      try {
+        const labels = await fetchArticleLabels(ids, journal);
+        setArticleLabels(
+          labelsToMap(
+            labels.map((label) => ({
+              ...label,
+              title:
+                locale === 'ar'
+                  ? label.titleAr || label.title
+                  : label.title || label.titleAr || '',
+            })),
+          ),
+        );
+      } catch {
+        /* non-fatal — ids remain as fallback */
+      }
+    },
+    [journal, locale],
+  );
 
   const loadStatus = useCallback(async () => {
     try {
-      const data = await fetchSearchStatus();
+      const data = await fetchSearchStatus(journal);
       setStatus(data);
-      if (!data.enabled) setDisabled(true);
+      setDisabled(!data.enabled);
     } catch {
       /* non-fatal */
     }
-  }, []);
+  }, [journal]);
 
   const loadOverrides = useCallback(async () => {
     setOvLoading(true);
     setOvError(null);
     setOvErrorCause(null);
     try {
-      const data = await fetchSearchOverrides();
+      const data = await fetchSearchOverrides(journal);
       setOverrides(data);
       await refreshLabels(data);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 503) setDisabled(true);
+      if (err instanceof ApiError && err.code === 'TYPESENSE_DISABLED')
+        setDisabled(true);
       else {
         setOvErrorCause(err);
         setOvError(resolveApiError(err, t('loadFailed')));
@@ -182,17 +306,18 @@ export default function SearchCurationPage() {
     } finally {
       setOvLoading(false);
     }
-  }, [refreshLabels, resolveApiError, t]);
+  }, [journal, refreshLabels, resolveApiError, t]);
 
   const loadSynonyms = useCallback(async () => {
     setSynLoading(true);
     setSynError(null);
     setSynErrorCause(null);
     try {
-      const data = await fetchSearchSynonyms();
+      const data = await fetchSearchSynonyms(journal);
       setSynonyms(data);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 503) setDisabled(true);
+      if (err instanceof ApiError && err.code === 'TYPESENSE_DISABLED')
+        setDisabled(true);
       else {
         setSynErrorCause(err);
         setSynError(resolveApiError(err, t('loadFailed')));
@@ -200,21 +325,22 @@ export default function SearchCurationPage() {
     } finally {
       setSynLoading(false);
     }
-  }, [resolveApiError, t]);
+  }, [journal, resolveApiError, t]);
 
   const loadAnalytics = useCallback(async () => {
     setAnalyticsLoading(true);
     setAnalyticsError(null);
     try {
-      const data = await fetchSearchAnalytics();
+      const data = await fetchSearchAnalytics(journal);
       setAnalytics(data);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 503) setDisabled(true);
+      if (err instanceof ApiError && err.code === 'TYPESENSE_DISABLED')
+        setDisabled(true);
       else setAnalyticsError(resolveApiError(err, t('loadFailed')));
     } finally {
       setAnalyticsLoading(false);
     }
-  }, [resolveApiError, t]);
+  }, [journal, resolveApiError, t]);
 
   useEffect(() => {
     void loadStatus();
@@ -223,10 +349,16 @@ export default function SearchCurationPage() {
   }, [loadStatus, loadOverrides, loadSynonyms]);
 
   useEffect(() => {
-    if (tab === 'analytics' && analytics === null && !analyticsLoading) {
+    if (!status?.reindexInProgress) return;
+    const timer = window.setInterval(() => void loadStatus(), 3000);
+    return () => window.clearInterval(timer);
+  }, [status?.reindexInProgress, loadStatus]);
+
+  useEffect(() => {
+    if (tab === 'analytics') {
       void loadAnalytics();
     }
-  }, [tab, analytics, analyticsLoading, loadAnalytics]);
+  }, [tab, loadAnalytics]);
 
   const closeOvForm = useCallback(() => {
     setShowOvForm(false);
@@ -261,23 +393,31 @@ export default function SearchCurationPage() {
     setOvSaving(true);
     setOvFormError(null);
     try {
-      await upsertSearchOverride(ovForm.id.trim(), {
-        rule: { query: ovForm.query.trim(), match: ovForm.match },
-        includes: ovForm.includes.map((e) => ({
-          id: e.article.id,
-          position: e.position,
-        })),
-        excludes: ovForm.excludes.map((a) => ({ id: a.id })),
-      });
+      await upsertSearchOverride(
+        ovForm.id.trim(),
+        {
+          rule: { query: ovForm.query.trim(), match: ovForm.match },
+          includes: ovForm.includes.map((e) => ({
+            id: e.article.id,
+            position: e.position,
+          })),
+          excludes: ovForm.excludes.map((a) => ({ id: a.id })),
+        },
+        journal,
+      );
       closeOvForm();
       toast.success(t('saved'));
       await loadOverrides();
     } catch (err) {
-      setOvFormError(resolveApiError(err, t('saveFailed')));
+      setOvFormError(
+        err instanceof ApiError && err.code === 'SEARCH_ARTICLE_OUT_OF_SCOPE'
+          ? t('articleOutOfScope')
+          : resolveApiError(err, t('saveFailed')),
+      );
     } finally {
       setOvSaving(false);
     }
-  }, [ovForm, closeOvForm, loadOverrides, resolveApiError, t]);
+  }, [journal, ovForm, closeOvForm, loadOverrides, resolveApiError, t]);
 
   const closeSynForm = useCallback(() => {
     setShowSynForm(false);
@@ -299,7 +439,7 @@ export default function SearchCurationPage() {
 
   const saveSynonym = useCallback(async () => {
     const terms = synForm.synonymsRaw
-      .split(',')
+      .split(/[,،]/)
       .map((s) => s.trim())
       .filter(Boolean);
     if (!synForm.id.trim() || terms.length < 1) return;
@@ -308,7 +448,7 @@ export default function SearchCurationPage() {
     try {
       const body: { synonyms: string[]; root?: string } = { synonyms: terms };
       if (synForm.root.trim()) body.root = synForm.root.trim();
-      await upsertSearchSynonym(synForm.id.trim(), body);
+      await upsertSearchSynonym(synForm.id.trim(), body, journal);
       closeSynForm();
       toast.success(t('saved'));
       await loadSynonyms();
@@ -317,7 +457,7 @@ export default function SearchCurationPage() {
     } finally {
       setSynSaving(false);
     }
-  }, [synForm, closeSynForm, loadSynonyms, resolveApiError, t]);
+  }, [journal, synForm, closeSynForm, loadSynonyms, resolveApiError, t]);
 
   const executeDelete = useCallback(async () => {
     if (!pendingDelete) return;
@@ -325,10 +465,10 @@ export default function SearchCurationPage() {
     setPendingDelete(null);
     try {
       if (type === 'override') {
-        await deleteSearchOverride(id);
+        await deleteSearchOverride(id, journal);
         await loadOverrides();
       } else {
-        await deleteSearchSynonym(id);
+        await deleteSearchSynonym(id, journal);
         await loadSynonyms();
       }
       toast.success(t('deleted'));
@@ -337,7 +477,7 @@ export default function SearchCurationPage() {
       if (type === 'override') setOvError(msg);
       else setSynError(msg);
     }
-  }, [pendingDelete, loadOverrides, loadSynonyms, resolveApiError, t]);
+  }, [journal, pendingDelete, loadOverrides, loadSynonyms, resolveApiError, t]);
 
   const handleReindex = useCallback(async () => {
     setReindexing(true);
@@ -349,6 +489,7 @@ export default function SearchCurationPage() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setReindexMsg(t('reindexInProgress'));
+        void loadStatus();
       } else {
         setReindexMsg(resolveApiError(err, t('reindexFailed')));
       }
@@ -362,52 +503,19 @@ export default function SearchCurationPage() {
     label: t(opt.labelKey),
   }));
 
-  if (mePending) return <PageSkeleton />;
-
-  if (!canAccess) {
-    return (
-      <main className={submissionQueueShellCls}>
-        <div className={cn(EMPTY_STATE_CLS, 'mt-8')}>
-          <p className="text-sm text-ink/70">{t('forbidden')}</p>
-        </div>
-      </main>
-    );
-  }
-
   if (disabled) {
     return (
-      <main className={submissionQueueShellCls}>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-300">
-          {t('disabled')}
-        </div>
-      </main>
+      <div
+        role="status"
+        className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-300"
+      >
+        {t('disabled')}
+      </div>
     );
   }
 
   return (
-    <main className={submissionQueueShellCls}>
-      <Link
-        href="/editor"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-ink/55 transition hover:text-accent"
-      >
-        <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />
-        {t('backToEditor')}
-      </Link>
-
-      <header className="mt-4 border-s-4 border-s-accent/35 ps-5">
-        <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-          {t('title')}
-        </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink/70">
-          {t('hint')}
-        </p>
-        {canReindex ? (
-          <p className="mt-2 max-w-3xl text-xs leading-relaxed text-ink/55">
-            {t('journalManagerHint')}
-          </p>
-        ) : null}
-      </header>
-
+    <>
       {status ? (
         <div className="mt-6 flex flex-wrap items-center gap-3 rounded-xl border border-ink/10 bg-surface/80 px-4 py-3 text-xs">
           <span
@@ -417,9 +525,11 @@ export default function SearchCurationPage() {
             )}
           />
           <span className="text-ink/70">
-            {status.collectionReady
-              ? t('statusDocs', { count: status.documentCount ?? 0 })
-              : t('statusNotReady')}
+            {status.reindexInProgress
+              ? t('reindexing')
+              : status.collectionReady
+                ? t('statusDocs', { count: status.documentCount ?? 0 })
+                : t('statusNotReady')}
           </span>
           <button
             type="button"
@@ -432,106 +542,90 @@ export default function SearchCurationPage() {
         </div>
       ) : null}
 
-      <div
-        className="mt-6 flex w-fit rounded-xl border border-ink/15 bg-surface/80 p-1"
-        role="tablist"
+      <Tabs
+        value={tab}
+        onValueChange={(value) => onTabChange(value as SearchCurationTab)}
+        dir={locale === 'ar' ? 'rtl' : 'ltr'}
       >
-        {(['overrides', 'synonyms', 'analytics'] as const).map((tabId) => (
-          <button
-            key={tabId}
-            id={`tab-${tabId}`}
-            role="tab"
-            type="button"
-            aria-selected={tab === tabId}
-            aria-controls={`tabpanel-${tabId}`}
-            onClick={() => setTab(tabId)}
-            className={cn(
-              'rounded-lg px-4 py-2 text-xs font-semibold transition-all duration-200',
-              tab === tabId
-                ? 'bg-accent text-white shadow-xs'
-                : 'text-ink/70 hover:bg-ink/5 hover:text-ink',
-            )}
-          >
-            {tabId === 'overrides'
-              ? t('tabOverrides')
-              : tabId === 'synonyms'
-                ? t('tabSynonyms')
-                : t('tabAnalytics')}
-          </button>
-        ))}
-      </div>
+        <TabsList className="mt-6 sm:w-fit">
+          <TabsTrigger value="overrides">{t('tabOverrides')}</TabsTrigger>
+          <TabsTrigger value="synonyms">{t('tabSynonyms')}</TabsTrigger>
+          <TabsTrigger value="analytics">{t('tabAnalytics')}</TabsTrigger>
+        </TabsList>
 
-      {tab === 'overrides' && (
-        <OverridesPanel
-          t={t}
-          overrides={overrides}
-          articleLabels={articleLabels}
-          loading={ovLoading}
-          error={ovError}
-          errorCause={ovErrorCause}
-          showForm={showOvForm}
-          editingId={ovEditingId}
-          form={ovForm}
-          saving={ovSaving}
-          formError={ovFormError}
-          matchOptions={matchOptions}
-          onToggleForm={() => {
-            if (showOvForm) closeOvForm();
-            else {
-              setShowOvForm(true);
-              setOvFormError(null);
-            }
-          }}
-          onFormChange={setOvForm}
-          onSave={() => void saveOverride()}
-          onCancel={closeOvForm}
-          onEdit={startEditOverride}
-          onDelete={(id) => setPendingDelete({ type: 'override', id })}
-          onRetry={() => void loadOverrides()}
-        />
-      )}
+        <TabsContent value="overrides">
+          <OverridesPanel
+            t={t}
+            journal={journal}
+            overrides={overrides}
+            articleLabels={articleLabels}
+            loading={ovLoading}
+            error={ovError}
+            errorCause={ovErrorCause}
+            showForm={showOvForm}
+            editingId={ovEditingId}
+            form={ovForm}
+            saving={ovSaving}
+            formError={ovFormError}
+            matchOptions={matchOptions}
+            onToggleForm={() => {
+              if (showOvForm) closeOvForm();
+              else {
+                setShowOvForm(true);
+                setOvFormError(null);
+              }
+            }}
+            onFormChange={setOvForm}
+            onSave={() => void saveOverride()}
+            onCancel={closeOvForm}
+            onEdit={startEditOverride}
+            onDelete={(id) => setPendingDelete({ type: 'override', id })}
+            onRetry={() => void loadOverrides()}
+          />
+        </TabsContent>
 
-      {tab === 'synonyms' && (
-        <SynonymsPanel
-          t={t}
-          synonyms={synonyms}
-          loading={synLoading}
-          error={synError}
-          errorCause={synErrorCause}
-          showForm={showSynForm}
-          editingId={synEditingId}
-          form={synForm}
-          saving={synSaving}
-          formError={synFormError}
-          onToggleForm={() => {
-            if (showSynForm) closeSynForm();
-            else {
-              setShowSynForm(true);
-              setSynFormError(null);
-            }
-          }}
-          onFormChange={setSynForm}
-          onSave={() => void saveSynonym()}
-          onCancel={closeSynForm}
-          onEdit={startEditSynonym}
-          onDelete={(id) => setPendingDelete({ type: 'synonym', id })}
-          onRetry={() => void loadSynonyms()}
-        />
-      )}
+        <TabsContent value="synonyms">
+          <SynonymsPanel
+            t={t}
+            synonyms={synonyms}
+            loading={synLoading}
+            error={synError}
+            errorCause={synErrorCause}
+            showForm={showSynForm}
+            editingId={synEditingId}
+            form={synForm}
+            saving={synSaving}
+            formError={synFormError}
+            onToggleForm={() => {
+              if (showSynForm) closeSynForm();
+              else {
+                setShowSynForm(true);
+                setSynFormError(null);
+              }
+            }}
+            onFormChange={setSynForm}
+            onSave={() => void saveSynonym()}
+            onCancel={closeSynForm}
+            onEdit={startEditSynonym}
+            onDelete={(id) => setPendingDelete({ type: 'synonym', id })}
+            onRetry={() => void loadSynonyms()}
+          />
+        </TabsContent>
 
-      {tab === 'analytics' && (
-        <AnalyticsPanel
-          t={t}
-          analytics={analytics}
-          loading={analyticsLoading}
-          error={analyticsError}
-          canReindex={canReindex}
-          reindexing={reindexing}
-          reindexMsg={reindexMsg}
-          onRefresh={() => void loadAnalytics()}
-          onReindex={() => void handleReindex()}
-        />
-      )}
+        <TabsContent value="analytics">
+          <AnalyticsPanel
+            t={t}
+            analytics={analytics}
+            loading={analyticsLoading}
+            error={analyticsError}
+            canReindex={canReindex}
+            reindexing={reindexing || (status?.reindexInProgress ?? false)}
+            reindexMsg={reindexMsg}
+            onRefresh={() => void loadAnalytics()}
+            onReindex={() => void handleReindex()}
+          />
+        </TabsContent>
+      </Tabs>
 
       <Dialog
         open={pendingDelete !== null}
@@ -564,7 +658,7 @@ export default function SearchCurationPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </main>
+    </>
   );
 }
 
@@ -572,6 +666,7 @@ type TFn = ReturnType<typeof useTranslations<'SearchCuration'>>;
 
 function OverridesPanel({
   t,
+  journal,
   overrides,
   articleLabels,
   loading,
@@ -592,6 +687,7 @@ function OverridesPanel({
   onRetry,
 }: {
   t: TFn;
+  journal?: string;
   overrides: SearchOverride[];
   articleLabels: Map<string, ArticleLabel>;
   loading: boolean;
@@ -611,13 +707,13 @@ function OverridesPanel({
   onDelete: (id: string) => void;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+  const articleTitle = (article: ArticleLabel) =>
+    locale === 'ar'
+      ? article.titleAr || article.title
+      : article.title || article.titleAr || '';
   return (
-    <section
-      id="tabpanel-overrides"
-      role="tabpanel"
-      aria-labelledby="tab-overrides"
-      className="mt-6 space-y-6"
-    >
+    <section className="mt-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink/60">{t('overridesHint')}</p>
         <Button type="button" size="sm" onClick={onToggleForm}>
@@ -632,10 +728,14 @@ function OverridesPanel({
           </h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-ink/45">
+              <label
+                htmlFor="override-id"
+                className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-ink/45"
+              >
                 {t('overrideId')}
               </label>
               <input
+                id="override-id"
                 type="text"
                 value={form.id}
                 readOnly={editingId !== null}
@@ -650,10 +750,14 @@ function OverridesPanel({
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-ink/45">
+              <label
+                htmlFor="override-query"
+                className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-ink/45"
+              >
                 {t('query')}
               </label>
               <input
+                id="override-query"
                 type="text"
                 value={form.query}
                 onChange={(e) =>
@@ -669,10 +773,14 @@ function OverridesPanel({
             </div>
           </div>
           <div className="max-w-xs">
-            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-ink/45">
+            <p
+              id="override-match-label"
+              className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-ink/45"
+            >
               {t('match')}
-            </label>
+            </p>
             <SimpleSelect
+              aria-labelledby="override-match-label"
               value={form.match}
               onValueChange={(value) =>
                 onFormChange((f) => ({
@@ -684,14 +792,17 @@ function OverridesPanel({
             />
           </div>
           <div>
-            <label className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-ink/45">
+            <p className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-ink/45">
               {t('pinArticles')}
-            </label>
+            </p>
             <ArticlePicker
+              journal={journal}
+              label={t('pinArticles')}
               selected={form.includes.map((e) => ({
                 id: e.article.id,
                 slug: e.article.slug ?? e.article.id,
                 title: e.article.title,
+                titleAr: e.article.titleAr,
               }))}
               onAdd={(a) =>
                 onFormChange((f) => ({
@@ -703,6 +814,7 @@ function OverridesPanel({
                         id: a.id,
                         slug: a.slug,
                         title: a.title,
+                        titleAr: a.titleAr,
                       },
                       position: f.includes.length + 1,
                     },
@@ -720,6 +832,8 @@ function OverridesPanel({
               placeholder={t('articleSearchPlaceholder')}
               searchingLabel={t('articleSearching')}
               noResultsLabel={t('articleNoResults')}
+              failedLabel={t('articleSearchFailed')}
+              removeLabel={(title) => t('removeArticle', { title })}
             />
             {form.includes.length > 0 ? (
               <ul className="mt-3 space-y-2">
@@ -732,12 +846,16 @@ function OverridesPanel({
                       className="flex-1 truncate text-xs text-ink/70"
                       dir="auto"
                     >
-                      {entry.article.title}
+                      {articleTitle(entry.article)}
                     </span>
-                    <label className="shrink-0 text-[11px] text-ink/50">
+                    <label
+                      htmlFor={`position-${entry.article.id}`}
+                      className="shrink-0 text-[11px] text-ink/50"
+                    >
                       {t('position')}
                     </label>
                     <input
+                      id={`position-${entry.article.id}`}
                       type="number"
                       min={1}
                       value={entry.position}
@@ -746,7 +864,10 @@ function OverridesPanel({
                           const updated = [...f.includes];
                           updated[i] = {
                             ...updated[i]!,
-                            position: parseInt(e.target.value, 10) || 1,
+                            position: Math.max(
+                              1,
+                              parseInt(e.target.value, 10) || 1,
+                            ),
                           };
                           return { ...f, includes: updated };
                         })
@@ -759,21 +880,29 @@ function OverridesPanel({
             ) : null}
           </div>
           <div>
-            <label className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-ink/45">
+            <p className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-ink/45">
               {t('buryArticles')}
-            </label>
+            </p>
             <ArticlePicker
+              journal={journal}
+              label={t('buryArticles')}
               selected={form.excludes.map((a) => ({
                 id: a.id,
                 slug: a.slug ?? a.id,
                 title: a.title,
+                titleAr: a.titleAr,
               }))}
               onAdd={(a) =>
                 onFormChange((f) => ({
                   ...f,
                   excludes: [
                     ...f.excludes,
-                    { id: a.id, slug: a.slug, title: a.title },
+                    {
+                      id: a.id,
+                      slug: a.slug,
+                      title: a.title,
+                      titleAr: a.titleAr,
+                    },
                   ],
                 }))
               }
@@ -786,6 +915,8 @@ function OverridesPanel({
               placeholder={t('articleSearchPlaceholder')}
               searchingLabel={t('articleSearching')}
               noResultsLabel={t('articleNoResults')}
+              failedLabel={t('articleSearchFailed')}
+              removeLabel={(title) => t('removeArticle', { title })}
             />
           </div>
           {formError ? (
@@ -944,12 +1075,7 @@ function SynonymsPanel({
   onRetry: () => void;
 }) {
   return (
-    <section
-      id="tabpanel-synonyms"
-      role="tabpanel"
-      aria-labelledby="tab-synonyms"
-      className="mt-6 space-y-6"
-    >
+    <section className="mt-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink/60">{t('synonymsHint')}</p>
         <Button type="button" size="sm" onClick={onToggleForm}>
@@ -1155,12 +1281,7 @@ function AnalyticsPanel({
   onReindex: () => void;
 }) {
   return (
-    <section
-      id="tabpanel-analytics"
-      role="tabpanel"
-      aria-labelledby="tab-analytics"
-      className="mt-6 space-y-6"
-    >
+    <section className="mt-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-sm text-ink/60">{t('analyticsHint')}</p>
         <div className="flex shrink-0 flex-wrap items-center gap-2">

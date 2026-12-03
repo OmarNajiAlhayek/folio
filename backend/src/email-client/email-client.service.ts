@@ -10,6 +10,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { AdminEmailTemplateDraft } from '@folio/shared';
 import type {
   EmailPipelineSlice,
   EmailTemplateView,
@@ -169,12 +170,13 @@ export class EmailServiceClient {
     templateKey: string,
     isOverdue: boolean | undefined,
     locale?: string,
+    draft?: AdminEmailTemplateDraft,
   ): Promise<RenderedTemplateView> {
     const q = locale ? `?locale=${encodeURIComponent(locale)}` : '';
     return this.request(
       'POST',
       `/internal/templates/${templateKey}/preview${q}`,
-      { isOverdue },
+      { isOverdue, draft },
     );
   }
 

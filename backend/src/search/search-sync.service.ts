@@ -18,6 +18,7 @@ export class SearchSyncService implements OnModuleInit {
   private readonly logger = new Logger(SearchSyncService.name);
   private lastSyncedAt: Date = new Date(0);
   private reindexInProgress = false;
+  private syncInProgress: Promise<void> | null = null;
 
   constructor(
     private readonly searchService: SearchService,
@@ -33,6 +34,7 @@ export class SearchSyncService implements OnModuleInit {
     if (!this.searchService.isEnabled()) return;
     await this.searchService.ensureCollection();
     await this.searchService.ensureAnalyticsRules();
+    await this.searchService.ensureJournalCollections();
 
     const checkpoint = await this.checkpointRepo.findOne({
       where: { id: CHECKPOINT_ID },
@@ -44,7 +46,11 @@ export class SearchSyncService implements OnModuleInit {
       );
     }
 
-    void this.bootstrap();
+    try {
+      await this.bootstrap();
+    } catch (err) {
+      this.logger.error(`Typesense bootstrap failed: ${String(err)}`);
+    }
   }
 
   isReindexInProgress(): boolean {
@@ -53,7 +59,19 @@ export class SearchSyncService implements OnModuleInit {
 
   @Interval(SYNC_INTERVAL_MS)
   async catchUpSync(): Promise<void> {
-    if (!this.searchService.isEnabled()) return;
+    if (
+      !this.searchService.isEnabled() ||
+      this.reindexInProgress ||
+      this.syncInProgress
+    )
+      return;
+    this.syncInProgress = this.syncChanges().finally(() => {
+      this.syncInProgress = null;
+    });
+    await this.syncInProgress;
+  }
+
+  private async syncChanges(): Promise<void> {
     try {
       // Capture the window start before any queries so submissions updated
       // during this run are picked up by the next cycle, not silently skipped.
@@ -77,12 +95,14 @@ export class SearchSyncService implements OnModuleInit {
           status: Not(SubmissionStatus.PUBLISHED),
           updatedAt: MoreThan(since),
         },
-        select: ['id'],
+        select: ['id', 'journalId'],
       });
       for (let i = 0; i < unpublished.length; i += UPSERT_CONCURRENCY) {
         const chunk = unpublished.slice(i, i + UPSERT_CONCURRENCY);
         await Promise.all(
-          chunk.map((sub) => this.searchService.deleteDocument(sub.id)),
+          chunk.map((sub) =>
+            this.searchService.deleteDocument(sub.id, sub.journalId),
+          ),
         );
       }
       if (unpublished.length > 0) {
@@ -101,47 +121,38 @@ export class SearchSyncService implements OnModuleInit {
     }
   }
 
-  /** Full reindex: drop the collection, recreate it, and re-bootstrap from DB. */
+  /** Rebuild indexed documents while preserving each collection's curation rules. */
   async reindex(): Promise<void> {
     if (!this.searchService.isEnabled()) return;
     if (this.reindexInProgress) return;
     this.reindexInProgress = true;
     try {
-      this.logger.log('Reindex triggered — dropping and rebuilding collection');
-      await this.searchService.dropCollection();
+      await this.syncInProgress;
+      this.logger.log('Reindex triggered — rebuilding publication documents');
       await this.searchService.ensureCollection();
       await this.searchService.ensureAnalyticsRules();
+      await this.searchService.ensureJournalCollections();
       this.lastSyncedAt = new Date(0);
       await this.saveCheckpoint(this.lastSyncedAt);
-      await this.bootstrap();
+      await this.searchService.rebuildIndex(() => this.bootstrap());
     } finally {
       this.reindexInProgress = false;
     }
   }
 
   private async bootstrap(): Promise<void> {
-    try {
-      const submissions = await this.submissionsRepo.find({
-        where: { status: SubmissionStatus.PUBLISHED },
-        order: { publishedAt: 'ASC' },
-      });
-      let indexed = 0;
-      for (let i = 0; i < submissions.length; i += BOOTSTRAP_BATCH) {
-        const batch = submissions.slice(i, i + BOOTSTRAP_BATCH);
-        await this.indexBatch(batch);
-        indexed += batch.length;
-      }
-      await this.saveCheckpoint(new Date());
-      this.logger.log(
-        `bootstrapped ${indexed} published document(s) into Typesense`,
-      );
-    } catch (err) {
-      this.logger.error(
-        `Typesense bootstrap failed — checkpoint NOT advanced: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+    const queryStart = new Date();
+    const submissions = await this.submissionsRepo.find({
+      where: { status: SubmissionStatus.PUBLISHED },
+      order: { publishedAt: 'ASC' },
+    });
+    for (let i = 0; i < submissions.length; i += BOOTSTRAP_BATCH) {
+      await this.indexBatch(submissions.slice(i, i + BOOTSTRAP_BATCH));
     }
+    await this.saveCheckpoint(queryStart);
+    this.logger.log(
+      `bootstrapped ${submissions.length} published document(s) into Typesense`,
+    );
   }
 
   private async saveCheckpoint(date: Date): Promise<void> {

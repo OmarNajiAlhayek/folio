@@ -45,7 +45,8 @@ export class AdminEmailController {
 
   @Get('pipeline-status')
   @ApiOperation({
-    summary: 'Email pipeline observability (outbox, email_log, reminders, RabbitMQ)',
+    summary:
+      'Email pipeline observability (outbox, email_log, reminders, RabbitMQ)',
   })
   @Permissions(PERMISSION_SLUGS.EMAIL_MANAGE_REMINDERS)
   getPipelineStatus() {
@@ -131,6 +132,7 @@ export class AdminEmailController {
       templateKey,
       dto?.isOverdue,
       locale,
+      dto?.draft,
     );
   }
 }

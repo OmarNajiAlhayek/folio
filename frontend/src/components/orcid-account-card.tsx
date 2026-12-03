@@ -128,10 +128,6 @@ export function OrcidAccountCard({ me }: OrcidAccountCardProps) {
             </Button>
           </form>
         )}
-
-        {!me.orcidLinked && me.orcid && (
-          <p className="text-xs text-ink/55">{t('manualOrcidHint')}</p>
-        )}
       </div>
     </section>
   );

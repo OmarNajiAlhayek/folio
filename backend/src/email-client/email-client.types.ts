@@ -5,6 +5,7 @@ export type ReminderPolicyView = {
 };
 
 export type EmailTemplateView = {
+  availableVariables: string[];
   templateKey: string;
   locale: string;
   subjectTemplate: string;

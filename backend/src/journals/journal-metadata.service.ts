@@ -21,8 +21,9 @@ export type EditableJournal = {
   eissn: string | null;
   descriptionAr: string | null;
   descriptionEn: string | null;
-  /** Being listed already means ISSNs and scope are editable; titles are narrower. */
   canEditTitles: boolean;
+  canEditIssns: boolean;
+  canEditDescription: boolean;
   updatedAt: Date;
 };
 
@@ -30,25 +31,11 @@ const TITLE_FIELDS = ['titleAr', 'titleEn'] as const;
 const ISSN_FIELDS = ['issn', 'eissn'] as const;
 const DESCRIPTION_FIELDS = ['descriptionAr', 'descriptionEn'] as const;
 
-/**
- * Staff editing of the journal fields Damascus University decided are
- * maintained in the app rather than shipped in code (2026-09-14):
- *
- * | Fields | Who |
- * |---|---|
- * | `title_ar`, `title_en` | journal manager only |
- * | `issn`, `eissn`, `description_ar`, `description_en` | journal manager, or that journal's editor-in-chief |
- *
- * Titles are narrower because Scholar, DOAJ and the citation tags match on
- * them. Aims and scope change hands with each year's editor-in-chief.
- *
- * A journal manager acts only where they hold a `journal_manager` membership.
- * An editor-in-chief acts only where they hold an `editor` membership.
- * Titles stay with the manager of that journal.
- *
- * `JOURNAL_CATALOG` only seeded these columns. Nothing re-applies it, so a
- * value saved here stands until someone edits it again.
- */
+type JournalEditAccess = Pick<
+  EditableJournal,
+  'canEditTitles' | 'canEditIssns' | 'canEditDescription'
+>;
+
 @Injectable()
 export class JournalMetadataService {
   constructor(
@@ -62,39 +49,23 @@ export class JournalMetadataService {
    * included: a retired title's archive still publishes its ISSN.
    */
   async listEditable(user: RequestUser): Promise<EditableJournal[]> {
-    const managerIds = await this.managerJournalIds(user);
-    const editorIds = await this.editorJournalIds(user);
-    const ids = [...new Set([...managerIds, ...editorIds])];
-    if (ids.length === 0) return [];
-    const mine = await this.journalsRepo.find({
-      where: { id: In(ids) },
+    const scope = await this.editScope(user);
+    const ids = [...new Set([...scope.managerIds, ...scope.editorIds])];
+    if (!scope.allIssns && ids.length === 0) return [];
+    const journals = await this.journalsRepo.find({
+      where: scope.allIssns ? {} : { id: In(ids) },
       order: { sortOrder: 'ASC' },
     });
-    const titleIds = new Set(managerIds);
-    return mine.map((j) =>
-      this.toEditable(j, titleIds.has(j.id) && this.canEditTitles(user)),
+    return journals.map((journal) =>
+      this.toEditable(journal, scope.accessFor(journal.id)),
     );
   }
 
-  /**
-   * The journal at `slug`, if this caller may edit it: any journal for the
-   * journal manager, otherwise only one they are editor-in-chief of. Shared
-   * with the editorial board, which the university put under the same rule as
-   * aims and scope (2026-09-14).
-   */
+  /** Editorial board access requires a manager or editor membership. */
   async findEditableJournal(user: RequestUser, slug: string): Promise<Journal> {
-    const journal = await this.journalsRepo.findOne({ where: { slug } });
-    if (!journal) {
-      throw new NotFoundException({
-        message: 'Journal not found',
-        code: 'NOT_FOUND',
-      });
-    }
-    const allowed = new Set([
-      ...(await this.managerJournalIds(user)),
-      ...(await this.editorJournalIds(user)),
-    ]);
-    if (!allowed.has(journal.id)) {
+    const journal = await this.getJournal(this.journalsRepo, slug);
+    const scope = await this.editScope(user);
+    if (!scope.accessFor(journal.id).canEditDescription) {
       throw new ForbiddenException({
         message: 'You can only edit journals you manage or edit',
         code: 'JOURNAL_OUT_OF_SCOPE',
@@ -119,13 +90,7 @@ export class JournalMetadataService {
 
   /** Sections and registered titles: the manager of this journal only. */
   async findManagedJournal(user: RequestUser, slug: string): Promise<Journal> {
-    const journal = await this.journalsRepo.findOne({ where: { slug } });
-    if (!journal) {
-      throw new NotFoundException({
-        message: 'Journal not found',
-        code: 'NOT_FOUND',
-      });
-    }
+    const journal = await this.getJournal(this.journalsRepo, slug);
     const managerIds = await this.managerJournalIds(user);
     if (!managerIds.includes(journal.id)) {
       throw new ForbiddenException({
@@ -141,18 +106,48 @@ export class JournalMetadataService {
     slug: string,
     dto: UpdateJournalMetadataDto,
   ): Promise<EditableJournal> {
-    const journal = await this.findEditableJournal(user, slug);
-    const canEditTitles =
-      (await this.managerJournalIds(user)).includes(journal.id) &&
-      this.canEditTitles(user);
+    const scope = await this.editScope(user);
+    const update = async (repo: Repository<Journal>) => {
+      const journal = await this.getJournal(repo, slug);
+      return this.applyPatch(repo, journal, dto, scope.accessFor(journal.id));
+    };
+
+    if (
+      scope.hasIssnPermission &&
+      ISSN_FIELDS.some((field) => dto[field] !== undefined)
+    ) {
+      return this.journalsRepo.manager.transaction(async (manager) => {
+        // The uniqueness rule spans both columns and all journals.
+        await manager.query('LOCK TABLE journals IN SHARE ROW EXCLUSIVE MODE');
+        return update(manager.getRepository(Journal));
+      });
+    }
+
+    return update(this.journalsRepo);
+  }
+
+  private async applyPatch(
+    repo: Repository<Journal>,
+    journal: Journal,
+    dto: UpdateJournalMetadataDto,
+    access: JournalEditAccess,
+  ): Promise<EditableJournal> {
+    if (
+      !access.canEditTitles &&
+      !access.canEditIssns &&
+      !access.canEditDescription
+    ) {
+      throw new ForbiddenException({
+        message: 'You cannot edit this journal',
+        code: 'JOURNAL_OUT_OF_SCOPE',
+      });
+    }
     const patch: Partial<Journal> = {};
 
     for (const field of TITLE_FIELDS) {
       const next = dto[field]?.trim();
-      // An unchanged title is not an edit, so a form that always sends every
-      // field does not trip the journal-manager-only rule.
       if (next === undefined || next === journal[field]) continue;
-      if (!canEditTitles) {
+      if (!access.canEditTitles) {
         throw new ForbiddenException({
           message: 'Only the journal manager can change journal titles',
           code: 'JOURNAL_TITLES_FORBIDDEN',
@@ -170,33 +165,98 @@ export class JournalMetadataService {
     for (const field of ISSN_FIELDS) {
       const raw = dto[field];
       if (raw === undefined) continue;
-      patch[field] = this.parseIssn(raw, field);
+      // Older versions of the form send both current numbers with a description edit.
+      if ((raw?.trim() || null) === journal[field]) continue;
+      if (!access.canEditIssns) {
+        throw new ForbiddenException({
+          message:
+            "Only the system manager, journal manager, or editor-in-chief can edit this journal's ISSNs",
+          code: 'JOURNAL_ISSNS_FORBIDDEN',
+          field,
+        });
+      }
+      const next = this.parseIssn(raw, field);
+      if (next !== journal[field]) patch[field] = next;
     }
 
     for (const field of DESCRIPTION_FIELDS) {
       const raw = dto[field];
       if (raw === undefined) continue;
-      const text = raw?.trim() ?? '';
-      patch[field] = text === '' ? null : text;
+      const next = raw?.trim() || null;
+      if (next === journal[field]) continue;
+      if (!access.canEditDescription) {
+        throw new ForbiddenException({
+          message:
+            'Only a manager or editor of this journal can change its aims and scope',
+          code: 'JOURNAL_DESCRIPTION_FORBIDDEN',
+        });
+      }
+      patch[field] = next;
     }
 
     if (patch.issn !== undefined || patch.eissn !== undefined) {
       await this.assertIssnsUsable(
+        repo,
         journal.id,
         patch.issn !== undefined ? patch.issn : journal.issn,
         patch.eissn !== undefined ? patch.eissn : journal.eissn,
       );
     }
 
-    const saved =
-      Object.keys(patch).length > 0
-        ? await this.journalsRepo.save(Object.assign(journal, patch))
-        : journal;
-    return this.toEditable(saved, canEditTitles);
+    if (Object.keys(patch).length === 0)
+      return this.toEditable(journal, access);
+    await repo.update(journal.id, patch);
+    return this.toEditable(await this.getJournal(repo, journal.slug), access);
   }
 
-  private canEditTitles(user: RequestUser): boolean {
-    return user.permissionSlugs.includes(PERMISSION_SLUGS.JOURNAL_EDIT_TITLES);
+  private async getJournal(
+    repo: Repository<Journal>,
+    slug: string,
+  ): Promise<Journal> {
+    const journal = await repo.findOne({ where: { slug } });
+    if (!journal) {
+      throw new NotFoundException({
+        message: 'Journal not found',
+        code: 'NOT_FOUND',
+      });
+    }
+    return journal;
+  }
+
+  private async editScope(user: RequestUser) {
+    const canEditMetadata = user.permissionSlugs.includes(
+      PERMISSION_SLUGS.JOURNAL_EDIT_METADATA,
+    );
+    const canEditTitles =
+      canEditMetadata &&
+      user.permissionSlugs.includes(PERMISSION_SLUGS.JOURNAL_EDIT_TITLES);
+    const hasIssnPermission = user.permissionSlugs.includes(
+      PERMISSION_SLUGS.JOURNAL_EDIT_ISSN,
+    );
+    const allIssns =
+      hasIssnPermission && user.roleSlugs.includes(ROLE_SLUGS.SYSTEM_MANAGER);
+    const [managerIds, editorIds]: [string[], string[]] = await Promise.all([
+      canEditMetadata || hasIssnPermission ? this.managerJournalIds(user) : [],
+      canEditMetadata || hasIssnPermission ? this.editorJournalIds(user) : [],
+    ]);
+
+    return {
+      managerIds,
+      editorIds,
+      allIssns,
+      hasIssnPermission,
+      accessFor: (journalId: string): JournalEditAccess => {
+        const managesJournal = managerIds.includes(journalId);
+        const hasJournalAppointment =
+          managesJournal || editorIds.includes(journalId);
+        return {
+          canEditTitles: canEditTitles && managesJournal,
+          canEditIssns:
+            allIssns || (hasIssnPermission && hasJournalAppointment),
+          canEditDescription: canEditMetadata && hasJournalAppointment,
+        };
+      },
+    };
   }
 
   private editorJournalIds(user: RequestUser): Promise<string[]> {
@@ -232,6 +292,7 @@ export class JournalMetadataService {
    * editions carry different numbers, and no two journals share one.
    */
   private async assertIssnsUsable(
+    repo: Repository<Journal>,
     journalId: string,
     issn: string | null,
     eissn: string | null,
@@ -244,7 +305,7 @@ export class JournalMetadataService {
     }
     const numbers = [issn, eissn].filter((n): n is string => Boolean(n));
     if (numbers.length === 0) return;
-    const clash = await this.journalsRepo.findOne({
+    const clash = await repo.findOne({
       where: [
         { id: Not(journalId), issn: In(numbers) },
         { id: Not(journalId), eissn: In(numbers) },
@@ -259,7 +320,7 @@ export class JournalMetadataService {
     }
   }
 
-  private toEditable(j: Journal, canEditTitles: boolean): EditableJournal {
+  private toEditable(j: Journal, access: JournalEditAccess): EditableJournal {
     return {
       slug: j.slug,
       titleAr: j.titleAr,
@@ -268,7 +329,7 @@ export class JournalMetadataService {
       eissn: j.eissn,
       descriptionAr: j.descriptionAr,
       descriptionEn: j.descriptionEn,
-      canEditTitles,
+      ...access,
       updatedAt: j.updatedAt,
     };
   }

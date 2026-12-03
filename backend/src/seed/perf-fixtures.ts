@@ -1,4 +1,3 @@
-import { createSampleSubmission } from './sample-content';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { DataSource, In, Like } from 'typeorm';
@@ -10,11 +9,31 @@ import { SubmissionStatus } from '../entities/submission-status.enum';
 import { Submission } from '../entities/submission.entity';
 import type { User } from '../entities/user.entity';
 import type { CreateSubmissionDto } from '../submissions/dto/create-submission.dto';
-import type { SeededPress } from '../journals/seed-journals';
+import { JOURNAL_FALLBACK_SLUG } from '../journals/journal-catalog';
+import {
+  ensureStaffMemberships,
+  SEEDED_EDITOR_PASSWORD,
+  SEEDED_MANAGER_PASSWORD,
+  seededEditorEmail,
+  seededManagerEmail,
+  type SeededPress,
+} from '../journals/seed-journals';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
 import { ensureUser, toRequestUser } from './accounts';
 import type { SeedContext } from './context';
-import { sampleJournalMetadata, seedJournalId } from './sample-content';
+import { assertNoDiscussionsBeforeReset } from './protect-discussions';
+import {
+  createSampleSubmission,
+  SAMPLE_COMPLETED_META,
+  SAMPLE_COPYEDIT_META,
+  SAMPLE_DRAFT_META,
+  SAMPLE_INVITE_PENDING_META,
+  SAMPLE_PUB1_META,
+  SAMPLE_PUB3_META,
+  SAMPLE_REVISIONS_META,
+  sampleJournalMetadata,
+  type SampleMetaOverrides,
+} from './sample-content';
 import {
   attachStandardFilePackage,
   promoteManuscriptsToReviewPackage,
@@ -22,13 +41,60 @@ import {
 
 const PERF_TITLE_PREFIX = '[Perf]';
 
-const PERF_EDITOR_EMAIL = 'editor@perf.local';
-const PERF_EDITOR_PASSWORD = 'PerfEditor123!';
 const PERF_AUTHOR_EMAIL = 'author@perf.local';
 const PERF_AUTHOR_PASSWORD = 'PerfAuthor123!';
-const PERF_MANAGER_EMAIL = 'manager@perf.local';
-const PERF_MANAGER_PASSWORD = 'PerfManager123!';
 const PERF_REVIEWER_PASSWORD = 'PerfReview123!';
+const PERF_AUTHOR = {
+  email: PERF_AUTHOR_EMAIL,
+  displayName: 'لمى حسام مراد',
+  affiliation: 'كلية العلوم، جامعة دمشق',
+};
+
+const REVIEWER_GIVEN_NAMES = [
+  'غادة',
+  'مروان',
+  'هدى',
+  'علي',
+  'بتول',
+  'نبيل',
+  'رشا',
+  'هيثم',
+  'ميسون',
+  'محمود',
+];
+const REVIEWER_FAMILY_NAMES = [
+  'القاضي',
+  'شمس الدين',
+  'السعدي',
+  'الشعار',
+  'الجندي',
+  'المحمد',
+  'العمر',
+  'جمعة',
+  'الأسعد',
+  'حيدر',
+];
+
+const CATALOG_STUDIES = [
+  {
+    title: 'Digital publishing costs in Arabic journals',
+    abstract:
+      'This study compares journal funding and access policies, including institutional support and publication charges, across ten scholarly journals.',
+    ...SAMPLE_PUB1_META,
+  },
+  {
+    title: 'Energy-aware routing in industrial sensor networks',
+    abstract:
+      'A simulation of 60 wireless sensor nodes compares energy use and response times under three industrial network load levels.',
+    ...SAMPLE_COPYEDIT_META,
+  },
+  {
+    title: 'Research ethics in small-sample clinical studies',
+    abstract:
+      'This review examines published guidance on informed consent and confidentiality in small clinical studies at teaching hospitals.',
+    ...SAMPLE_PUB3_META,
+  },
+];
 
 type PerfFixturesFile = {
   editor: { email: string; password: string };
@@ -52,17 +118,16 @@ type PerfFixturesFile = {
 
 function perfSubmissionMetadata(
   journalId: string,
-  titleAr: string,
-  abstractAr: string,
-  keywords: string,
-  keywordsAr: string,
+  metadata: SampleMetaOverrides & { titleAr: string },
+  index?: number,
 ): Omit<CreateSubmissionDto, 'title' | 'abstract'> {
   return {
-    ...sampleJournalMetadata(journalId),
-    titleAr,
-    abstractAr,
-    keywords,
-    keywordsAr,
+    ...sampleJournalMetadata(journalId, PERF_AUTHOR),
+    ...metadata,
+    titleAr:
+      index === undefined
+        ? metadata.titleAr
+        : `${metadata.titleAr} (${new Intl.NumberFormat('ar-SY').format(index + 1)})`,
   };
 }
 
@@ -75,22 +140,25 @@ async function resetPerfSubmissions(dataSource: DataSource): Promise<void> {
   if (perfRows.length === 0) return;
   const ids = perfRows.map((r) => r.id);
 
-  const assignmentRepo = dataSource.getRepository(ReviewAssignment);
-  const assignments = await assignmentRepo.find({
-    where: { submissionId: In(ids) },
-    select: ['id'],
-  });
-  const assignmentIds = assignments.map((a) => a.id);
-  if (assignmentIds.length > 0) {
-    await dataSource.getRepository(Review).delete({
-      assignmentId: In(assignmentIds),
+  await dataSource.transaction(async (manager) => {
+    await assertNoDiscussionsBeforeReset(manager, ids);
+    const assignmentRepo = manager.getRepository(ReviewAssignment);
+    const assignments = await assignmentRepo.find({
+      where: { submissionId: In(ids) },
+      select: ['id'],
     });
-  }
-  await assignmentRepo.delete({ submissionId: In(ids) });
-  await dataSource.getRepository(SubmissionFile).delete({
-    submissionId: In(ids),
+    const assignmentIds = assignments.map((a) => a.id);
+    if (assignmentIds.length > 0) {
+      await manager.getRepository(Review).delete({
+        assignmentId: In(assignmentIds),
+      });
+    }
+    await assignmentRepo.delete({ submissionId: In(ids) });
+    await manager.getRepository(SubmissionFile).delete({
+      submissionId: In(ids),
+    });
+    await manager.getRepository(Submission).delete(ids);
   });
-  await subRepo.delete(ids);
   console.log(`SEED_PERF: removed ${ids.length} prior [Perf] submission(s)`);
 }
 
@@ -105,7 +173,13 @@ export async function seedPerfFixtures(options: {
   await resetPerfSubmissions(dataSource);
   // Load-test rows are not about topic; the catch-all journal keeps them out
   // of the editorial journals a demo actually walks through.
-  const perfJournalId = seedJournalId(press, null);
+  const perfJournal = press.journalsBySlug.get(JOURNAL_FALLBACK_SLUG);
+  if (!perfJournal) {
+    throw new Error(
+      `Seed: missing performance journal ${JOURNAL_FALLBACK_SLUG}`,
+    );
+  }
+  const perfJournalId = perfJournal.id;
   const reviewCount = Math.max(
     1,
     parseInt(process.env.SEED_PERF_REVIEW_COUNT ?? '20', 10),
@@ -124,25 +198,18 @@ export async function seedPerfFixtures(options: {
   );
 
   const perfAuthor = await ensureUser(usersService, rbacService, {
-    email: PERF_AUTHOR_EMAIL,
+    email: PERF_AUTHOR.email,
     password: PERF_AUTHOR_PASSWORD,
-    displayName: 'Perf Author',
+    displayName: PERF_AUTHOR.displayName,
+    legacyDisplayName: 'Perf Author',
     roleSlugs: [ROLE_SLUGS.AUTHOR],
-    profile: { willingToReview: false },
+    profile: { affiliation: PERF_AUTHOR.affiliation, willingToReview: false },
   });
-  const perfEditor = await ensureUser(usersService, rbacService, {
-    email: PERF_EDITOR_EMAIL,
-    password: PERF_EDITOR_PASSWORD,
-    displayName: 'Perf Editor',
-    roleSlugs: [ROLE_SLUGS.EDITOR, ROLE_SLUGS.JOURNAL_MANAGER],
-    profile: { willingToReview: false },
-  });
-  await ensureUser(usersService, rbacService, {
-    email: PERF_MANAGER_EMAIL,
-    password: PERF_MANAGER_PASSWORD,
-    displayName: 'Perf Manager',
-    roleSlugs: [ROLE_SLUGS.JOURNAL_MANAGER],
-  });
+  const editorEmail = seededEditorEmail(perfJournal.slug);
+  const perfEditor = await usersService.findByEmail(editorEmail);
+  if (!perfEditor) {
+    throw new Error(`Seed: missing performance journal editor ${editorEmail}`);
+  }
 
   const authorReq = await toRequestUser(
     usersService,
@@ -167,15 +234,29 @@ export async function seedPerfFixtures(options: {
     const reviewer = await ensureUser(usersService, rbacService, {
       email,
       password: PERF_REVIEWER_PASSWORD,
-      displayName: `Perf Reviewer ${i}`,
+      displayName: `${REVIEWER_GIVEN_NAMES[i % REVIEWER_GIVEN_NAMES.length]} ${REVIEWER_FAMILY_NAMES[Math.floor(i / REVIEWER_GIVEN_NAMES.length) % REVIEWER_FAMILY_NAMES.length]}`,
+      legacyDisplayName: `Perf Reviewer ${i}`,
       roleSlugs: [ROLE_SLUGS.REVIEWER],
-      profile: { willingToReview: true },
+      profile: {
+        affiliation: 'كلية العلوم، جامعة حلب',
+        reviewKeywords: 'التحليل الإحصائي، تصميم الدراسات، أخلاقيات البحث',
+        willingToReview: true,
+      },
     });
     reviewerUsers.push(reviewer);
   }
 
+  await ensureStaffMemberships(
+    dataSource,
+    [perfJournal],
+    reviewerUsers.map(({ id }) => ({
+      userId: id,
+      roleSlug: ROLE_SLUGS.REVIEWER,
+    })),
+  );
+
   for (let i = 0; i < reviewCount; i += 1) {
-    const title = `${PERF_TITLE_PREFIX} Review submit load ${i}`;
+    const title = `${PERF_TITLE_PREFIX} Immediate feedback in large classes (${i + 1})`;
     const created = await createSampleSubmission(
       dataSource,
       submissionsService,
@@ -183,16 +264,8 @@ export async function seedPerfFixtures(options: {
       {
         title,
         abstract:
-          'Perf fixture submission for concurrent review-submit benchmarks. '.repeat(
-            3,
-          ),
-        ...perfSubmissionMetadata(
-          perfJournalId,
-          `عنوان اختبار الأداء ${i}`,
-          'ملخص عربي لاختبار تقديم المراجعات المتزامنة. '.repeat(4),
-          'perf, load-test, peer-review',
-          'أداء, اختبار, مراجعة, مجلة, بحث, نشر',
-        ),
+          'This study compares quiz and final project outcomes among 118 students in two introductory statistics sections over eight weeks of immediate feedback.',
+        ...perfSubmissionMetadata(perfJournalId, SAMPLE_REVISIONS_META, i),
       },
     );
     await attachStandardFilePackage(
@@ -229,7 +302,7 @@ export async function seedPerfFixtures(options: {
   }
 
   for (let i = 0; i < emailCount; i += 1) {
-    const title = `${PERF_TITLE_PREFIX} Email pipeline load ${i}`;
+    const title = `${PERF_TITLE_PREFIX} Article reuse in Arabic journals (${i + 1})`;
     const created = await createSampleSubmission(
       dataSource,
       submissionsService,
@@ -237,16 +310,8 @@ export async function seedPerfFixtures(options: {
       {
         title,
         abstract:
-          'Perf fixture submission for email pipeline throughput benchmarks. '.repeat(
-            3,
-          ),
-        ...perfSubmissionMetadata(
-          perfJournalId,
-          `عنوان اختبار البريد ${i}`,
-          'ملخص عربي لاختبار خط أنابيب البريد. '.repeat(4),
-          'perf, email, pipeline',
-          'أداء, بريد, دعوة, مراجعة, مجلة, نشر',
-        ),
+          'This study compares full-text access and article reuse terms at ten Arabic peer-reviewed journals from 2020 to 2024.',
+        ...perfSubmissionMetadata(perfJournalId, SAMPLE_INVITE_PENDING_META, i),
       },
     );
     await attachStandardFilePackage(
@@ -265,7 +330,7 @@ export async function seedPerfFixtures(options: {
     });
   }
 
-  const corpusTitle = `${PERF_TITLE_PREFIX} Corpus similarity load`;
+  const corpusTitle = `${PERF_TITLE_PREFIX} Digital publishing and the knowledge economy`;
   const corpusSubmission = await createSampleSubmission(
     dataSource,
     submissionsService,
@@ -273,16 +338,8 @@ export async function seedPerfFixtures(options: {
     {
       title: corpusTitle,
       abstract:
-        'Perf fixture submission for corpus similarity job benchmarks. '.repeat(
-          3,
-        ),
-      ...perfSubmissionMetadata(
-        perfJournalId,
-        'عنوان اختبار تشابه المؤلفات',
-        'ملخص عربي لاختبار تشابه المؤلفات. '.repeat(4),
-        'perf, corpus, similarity',
-        'أداء, مؤلفات, تشابه, مجلة, بحث, نشر',
-      ),
+        'This study compares institutional journal funding with article processing charges and their relationship to immediate full-text access.',
+      ...perfSubmissionMetadata(perfJournalId, SAMPLE_PUB1_META),
     },
   );
   await attachStandardFilePackage(
@@ -295,21 +352,16 @@ export async function seedPerfFixtures(options: {
   await submissionsService.submit(corpusSubmission.slug!, authorReq);
 
   for (let i = 0; i < queueCount; i += 1) {
-    const title = `${PERF_TITLE_PREFIX} Editor queue load ${i}`;
+    const title = `${PERF_TITLE_PREFIX} Data protection in Arab legislation (${i + 1})`;
     const created = await createSampleSubmission(
       dataSource,
       submissionsService,
       perfAuthor.id,
       {
         title,
-        abstract: 'Perf fixture for editor queue list benchmarks. '.repeat(4),
-        ...perfSubmissionMetadata(
-          perfJournalId,
-          `قائمة المحرر ${i}`,
-          'ملخص عربي لاختبار قائمة المحرر. '.repeat(3),
-          'perf, editor, queue',
-          'أداء, محرر, قائمة, مجلة, بحث, نشر',
-        ),
+        abstract:
+          'This study compares consent and cross-border transfer provisions from three Arab legal systems with the principles of the EU General Data Protection Regulation.',
+        ...perfSubmissionMetadata(perfJournalId, SAMPLE_COMPLETED_META, i),
       },
     );
     await attachStandardFilePackage(
@@ -326,23 +378,16 @@ export async function seedPerfFixtures(options: {
 
   const subRepo = dataSource.getRepository(Submission);
   for (let i = 0; i < publishedCount; i += 1) {
-    const title = `${PERF_TITLE_PREFIX} Published catalog ${i}`;
+    const { title, abstract, ...metadata } =
+      CATALOG_STUDIES[i % CATALOG_STUDIES.length];
     const created = await createSampleSubmission(
       dataSource,
       submissionsService,
       perfAuthor.id,
       {
-        title,
-        abstract: 'Perf fixture for public catalog search benchmarks. '.repeat(
-          4,
-        ),
-        ...perfSubmissionMetadata(
-          perfJournalId,
-          `منشور اختبار ${i}`,
-          'ملخص عربي لاختبار البحث في الكتالوج. '.repeat(3),
-          'perf, published, catalog',
-          'أداء, منشور, كتالوج, مجلة, بحث, نشر',
-        ),
+        title: `${PERF_TITLE_PREFIX} ${title} (${i + 1})`,
+        abstract,
+        ...perfSubmissionMetadata(perfJournalId, metadata, i),
       },
     );
     await subRepo.update(created.id, {
@@ -356,21 +401,19 @@ export async function seedPerfFixtures(options: {
     submissionsService,
     perfAuthor.id,
     {
-      title: `${PERF_TITLE_PREFIX} Upload draft`,
-      abstract: 'Draft submission for file-upload perf benchmarks.',
-      ...perfSubmissionMetadata(
-        perfJournalId,
-        'مسودة رفع الملفات',
-        'ملخص عربي لاختبار رفع الملفات.',
-        'perf, upload',
-        'أداء, رفع, ملف, مجلة',
-      ),
+      title: `${PERF_TITLE_PREFIX} Measuring digital learning competencies`,
+      abstract:
+        'This study proposes a digital learning competency scale for undergraduates at two Syrian universities.',
+      ...perfSubmissionMetadata(perfJournalId, SAMPLE_DRAFT_META),
     },
   );
 
   const fixtures: PerfFixturesFile = {
-    editor: { email: PERF_EDITOR_EMAIL, password: PERF_EDITOR_PASSWORD },
-    manager: { email: PERF_MANAGER_EMAIL, password: PERF_MANAGER_PASSWORD },
+    editor: { email: editorEmail, password: SEEDED_EDITOR_PASSWORD },
+    manager: {
+      email: seededManagerEmail(perfJournal.slug),
+      password: SEEDED_MANAGER_PASSWORD,
+    },
     author: { email: PERF_AUTHOR_EMAIL, password: PERF_AUTHOR_PASSWORD },
     reviewSubmit,
     emailPipeline: { invites: emailInvites },
@@ -384,13 +427,12 @@ export async function seedPerfFixtures(options: {
     publishedCatalog: { count: publishedCount },
     uploadDraft: { slug: uploadDraft.slug! },
     searchTerms: [
-      'education',
-      'machine',
-      'research',
-      'journal',
-      'peer',
-      'catalog',
-      'perf',
+      'النشر الرقمي',
+      'رسوم النشر',
+      'شبكات الاستشعار',
+      'كفاءة الطاقة',
+      'أخلاقيات البحث',
+      'الموافقة المستنيرة',
     ],
   };
 

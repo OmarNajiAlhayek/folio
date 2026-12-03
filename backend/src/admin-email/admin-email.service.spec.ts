@@ -38,6 +38,7 @@ describe('AdminEmailService', () => {
   it('patchTemplate delegates to email client', async () => {
     const tpl = {
       templateKey: 'reviewer-invited',
+      availableVariables: [],
       locale: 'en',
       subjectTemplate: 's',
       htmlBody: '<p>x</p>',

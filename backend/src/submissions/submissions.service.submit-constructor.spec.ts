@@ -143,6 +143,7 @@ describe('SubmissionsService.submit (constructor files)', () => {
         },
       ],
       originalityConfirmed: true,
+      fundingStatement: 'No external funding',
       conflictOfInterestStatement: 'None',
       ethicalApprovalReference: 'N/A',
       aiUsageStatement: 'None used',
@@ -318,6 +319,23 @@ describe('SubmissionsService.submit (constructor files)', () => {
       minimalConstructorContent,
       { attach: true, attachKind: 'manuscript_constructor' },
     );
+  });
+
+  it('requires a nonblank funding declaration at final submission', async () => {
+    submissionsRepo.findOne.mockResolvedValueOnce({
+      ...draftConstructorRow(),
+      fundingStatement: '   ',
+    });
+
+    await expect(
+      service.submit('constructor-paper', authorUser, {
+        presentConstructorManuscript: true,
+        presentUploadedManuscript: false,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'SUBMISSION_INCOMPLETE_FUNDING' },
+    });
+    expect(generateDocx).not.toHaveBeenCalled();
   });
 
   it('does not require cover letter or title page when only constructor is presented', async () => {

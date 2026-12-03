@@ -78,6 +78,7 @@ describe('AdminEmailController (integration)', () => {
     };
     adminEmail.patchTemplate.mockResolvedValue({
       templateKey: 'reviewer-invited',
+      availableVariables: [],
       locale: 'ar',
       subjectTemplate: dto.subjectTemplate,
       htmlBody: dto.htmlBody,
@@ -98,17 +99,23 @@ describe('AdminEmailController (integration)', () => {
   });
 
   it('previewTemplate delegates to service', async () => {
+    const draft = { subjectTemplate: 'a', htmlBody: '<p>b</p>', textBody: 'c' };
     adminEmail.previewTemplate.mockResolvedValue({
       subject: 'a',
       html: '<p>b</p>',
       text: 'c',
     });
-    const out = await controller.previewTemplate('reviewer-invited', {}, 'ar');
+    const out = await controller.previewTemplate(
+      'reviewer-invited',
+      { draft },
+      'ar',
+    );
     expect(out.subject).toBe('a');
     expect(adminEmail.previewTemplate).toHaveBeenCalledWith(
       'reviewer-invited',
       undefined,
       'ar',
+      draft,
     );
   });
 });

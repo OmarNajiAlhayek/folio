@@ -143,13 +143,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
       signedIn && perms.has(PERMISSION_SLUGS.COPYEDIT_VIEW_QUEUE),
   },
   {
-    // First of the admin group: editors-in-chief hold this one too.
     href: '/journal-manager/journals',
     labelKey: 'journalSettings',
     match: 'prefix',
     icon: BookCopy,
     isVisible: ({ signedIn, perms }) =>
-      signedIn && perms.has(PERMISSION_SLUGS.JOURNAL_EDIT_METADATA),
+      signedIn &&
+      (perms.has(PERMISSION_SLUGS.JOURNAL_EDIT_METADATA) ||
+        perms.has(PERMISSION_SLUGS.JOURNAL_EDIT_ISSN)),
   },
   {
     href: '/journal-manager/users',
@@ -183,7 +184,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     match: 'prefix',
     icon: SlidersHorizontal,
     isVisible: ({ signedIn, perms }) =>
-      signedIn && perms.has(PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE),
+      signedIn && perms.has(PERMISSION_SLUGS.SEARCH_CURATE),
   },
 ];
 

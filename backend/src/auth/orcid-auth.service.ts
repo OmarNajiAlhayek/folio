@@ -59,8 +59,12 @@ export class OrcidAuthService {
     private readonly oauthRepo: Repository<OAuthIdentity>,
   ) {}
 
+  isEnabled(): boolean {
+    return this.orcidOAuth.isEnabled();
+  }
+
   assertEnabled(): void {
-    if (!this.orcidOAuth.isEnabled()) {
+    if (!this.isEnabled()) {
       throw new BadRequestException({
         message: 'ORCID sign-in is not configured',
         code: 'ORCID_DISABLED',
@@ -92,7 +96,7 @@ export class OrcidAuthService {
     stateToken: string,
     meta: SessionMeta,
   ): Promise<OrcidCallbackResult> {
-    if (!this.orcidOAuth.isEnabled()) {
+    if (!this.isEnabled()) {
       return { kind: 'error', code: 'ORCID_DISABLED', locale: 'en' };
     }
     const state = decodeOAuthState(

@@ -33,6 +33,12 @@ export function useApiErrorMessages() {
       // Raised by role and journal-scope checks on many screens; the API's own
       // English text would otherwise show in an Arabic interface.
       JOURNAL_OUT_OF_SCOPE: t('journalOutOfScope'),
+      JOURNAL_TITLES_FORBIDDEN: t('journalTitlesForbidden'),
+      JOURNAL_ISSNS_FORBIDDEN: t('journalIssnsForbidden'),
+      JOURNAL_DESCRIPTION_FORBIDDEN: t('journalDescriptionForbidden'),
+      INVALID_ISSN: t('invalidIssn'),
+      ISSN_DUPLICATE: t('duplicateIssn'),
+      ISSN_IN_USE: t('issnInUse'),
       JOURNAL_APPOINTMENT_CONSENT_REQUIRED: t(
         'journalAppointmentConsentRequired',
       ),

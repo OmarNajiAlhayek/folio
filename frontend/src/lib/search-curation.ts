@@ -1,5 +1,10 @@
 export type SearchCurationTab = 'overrides' | 'synonyms' | 'analytics';
 
+export type SearchCurationScopes = {
+  canManagePlatform: boolean;
+  journals: { slug: string; titleAr: string; titleEn: string }[];
+};
+
 export type SearchOverride = {
   id: string;
   rule: { query: string; match: 'exact' | 'contains' };
@@ -16,6 +21,7 @@ export type SearchSynonym = {
 export type SearchStatus = {
   enabled: boolean;
   collectionReady: boolean;
+  reindexInProgress: boolean;
   documentCount?: number;
 };
 
@@ -30,6 +36,7 @@ export type ArticleLabel = {
   id: string;
   slug: string | null;
   title: string;
+  titleAr?: string | null;
 };
 
 export type OverrideIncludeEntry = {

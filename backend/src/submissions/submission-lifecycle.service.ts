@@ -262,6 +262,12 @@ export class SubmissionLifecycleService {
         code: 'SUBMISSION_INCOMPLETE_ORIGINALITY',
       });
     }
+    if (!s.fundingStatement?.trim()) {
+      throw new BadRequestException({
+        message: 'Provide a funding statement or declare no external funding',
+        code: 'SUBMISSION_INCOMPLETE_FUNDING',
+      });
+    }
     if (!s.conflictOfInterestStatement?.trim()) {
       throw new BadRequestException({
         message:

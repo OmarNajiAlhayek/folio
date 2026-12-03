@@ -129,13 +129,13 @@ export function printSeedSummary(options: {
     `Reviewer (${reviewer.email} / Reviewer123!): ${tInvitePending} — invited (email accept link works); ${tReview} — active review; ${tRev} — round-2 invite if still pending`,
   );
   console.log(
-    `Reviewer-invited email: log in as ${reviewer.email} (not author/editor). After seed:fresh, the TOP inbox message should be "Review invitation: ${tInvitePending}" — or visit /en/assignments/${SAMPLE_INVITE_PENDING_ASSIGNMENT_SLUG}/invite`,
+    `Reviewer invitation: log in as ${reviewer.email} and open /ar/assignments/${SAMPLE_INVITE_PENDING_ASSIGNMENT_SLUG}/invite`,
   );
   console.log(
     `Copyeditor (${copyeditor.email}): ${tCopyedit} — notes; published rows show full accept→publish path`,
   );
   console.log(
-    'Public catalog: search "open access", "metadata", or Arabic terms from published abstracts (keyword FTS)',
+    'Public catalog: search "الوصول المفتوح", "أخلاقيات البحث", or "open access" (keyword FTS)',
   );
   console.log(
     `Email pipeline scripts: similarity title contains keywords from "${tQueue}" or "${tInvitePending}"`,

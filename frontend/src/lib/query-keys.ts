@@ -2,6 +2,7 @@ import type { PublicationCatalogFilters } from '@/lib/public-submissions-query';
 
 export const queryKeys = {
   me: ['auth', 'me'] as const,
+  orcidStatus: ['auth', 'orcid', 'status'] as const,
   roleInvitations: (userId?: string) =>
     ['dashboard-role-invitations', userId] as const,
   notificationsUnread: ['notifications', 'unread-count'] as const,

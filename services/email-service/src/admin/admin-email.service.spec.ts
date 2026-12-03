@@ -122,4 +122,47 @@ describe('AdminEmailService', () => {
     );
     expect(out.html).toBe('<p>ok</p>');
   });
+
+  it('renders draft source, including the selected reminder branch and shared layout, without loading or storing a template', async () => {
+    const draft = {
+      subjectTemplate: '{{#if isOverdue}}Overdue{{else}}Due soon{{/if}}',
+      htmlBody:
+        '{{#> folio-email-layout lang="ar" dir="rtl"}}<p>{{submissionTitle}}</p>{{/folio-email-layout}}',
+      textBody: 'Manuscript: {{submissionTitle}}',
+    };
+
+    const overdue = await svc.previewTemplate(
+      'reminder-due',
+      true,
+      'ar',
+      draft,
+    );
+    expect(overdue).toEqual({
+      subject: 'Overdue',
+      html: expect.stringContaining('<p>Sample manuscript title (preview)</p>'),
+      text: 'Manuscript: Sample manuscript title (preview)',
+    });
+    expect(overdue.html).toContain('lang="ar" dir="rtl"');
+    await expect(
+      svc.previewTemplate('reminder-due', false, 'ar', draft),
+    ).resolves.toMatchObject({
+      subject: 'Due soon',
+    });
+    expect(ds.query).not.toHaveBeenCalled();
+    expect(templates.render).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['{{broken', 'TEMPLATE_COMPILE_ERROR'],
+    ['{{unknownVariable}}', 'TEMPLATE_UNKNOWN_VARIABLE'],
+  ])('reports invalid draft source %s', async (textBody, code) => {
+    await expect(
+      svc.previewTemplate('reviewer-invited', undefined, 'en', {
+        subjectTemplate: 'Draft',
+        htmlBody: '<p>Draft</p>',
+        textBody,
+      }),
+    ).rejects.toMatchObject({ response: { code } });
+    expect(ds.query).not.toHaveBeenCalled();
+  });
 });

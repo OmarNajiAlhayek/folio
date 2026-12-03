@@ -397,6 +397,15 @@ export class SubmissionAccessService {
       .sort((a, b) => (b.round ?? 0) - (a.round ?? 0))[0];
     const json = submissionToViewerJson(s, role, latestAssignment);
     json.viewerCanRecordDecision = await this.canRecordDecision(s, user);
+    const canUseEditorQueue = this.hasPerm(
+      user,
+      PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
+    );
+    json.viewerCanUseCorpusSimilarity =
+      s.authorId !== user.sub &&
+      (canUseEditorQueue ||
+        (latestAssignment != null &&
+          !this.hasPerm(user, PERMISSION_SLUGS.COPYEDIT_SUBMIT_NOTE)));
     json.viewerRole = role;
     return json;
   }

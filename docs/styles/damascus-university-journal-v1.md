@@ -107,7 +107,7 @@ Rules:
 
 Rules 2–12 are left to the author and copyeditor.
 
-**Citation style by journal** (editorial decision, see [Not from this guideline](#not-from-this-guideline)): the forms above are **APA** and apply to every journal except the medical journal (مجلة العلوم الطبية), which uses **Vancouver** — a number in square brackets, [1], [1,3] or [4–6], assigned in order of first citation. The submission's journal decides; the rule is `references.citationStyles` in the profile. Upload check (warning) · Pre-submit (style, and for Vancouver the numbering order and numbers past the end of the list) · AI reference check.
+**Citation style by journal** (editorial decision, see [Not from this guideline](#not-from-this-guideline)): the forms above are **APA** and apply to every journal except the medical journal (مجلة العلوم الطبية), which uses **Vancouver** with numbers in square brackets such as [1], [1,3] or [4–6], assigned in order of first citation. The submission's journal selects the rule from `references.citationStyles`. For an uploaded Word manuscript, the format report warns about a detected style mismatch, missing or unmatched references, duplicate identifiers, and ordering issues. The checker uses the document's text and numbering to match entries by author and year for APA or by number for Vancouver. The report leaves the file intact.
 
 ## 8. Reference list (p.7–9)
 

@@ -138,6 +138,7 @@ interface DocxOptions extends SectOptions {
   /** Raw w:style elements appended to styles.xml */
   extraStyles?: string;
   footnotesXml?: string;
+  numberingXml?: string;
   themeXml?: string;
   omitDocumentXml?: boolean;
   omitStylesXml?: boolean;
@@ -276,6 +277,7 @@ async function makeDocx(opts: DocxOptions = {}): Promise<Buffer> {
     zip.file('word/styles.xml', buildStylesXml(opts));
   }
   if (opts.footnotesXml) zip.file('word/footnotes.xml', opts.footnotesXml);
+  if (opts.numberingXml) zip.file('word/numbering.xml', opts.numberingXml);
   if (opts.themeXml) zip.file('word/theme/theme1.xml', opts.themeXml);
   return Buffer.from(await zip.generateAsync({ type: 'nodebuffer' }));
 }
@@ -829,15 +831,16 @@ describe('checkDocxFormat', () => {
     });
 
     it('passes a Vancouver journal with numbered citations', async () => {
-      const v = await checkDocxFormat(
-        await withCites(VANCOUVER_CITES),
-        PROFILE,
-        {
-          expectedColumns: 1,
-          citationStyle: 'vancouver',
-        },
-      );
-      expect(v).toEqual([]);
+      const buf = await withCites([
+        ...VANCOUVER_CITES,
+        'References',
+        ...Array.from({ length: 5 }, (_, i) => `${i + 1}. Source ${i + 1}.`),
+      ]);
+      const v = await checkDocxFormat(buf, PROFILE, {
+        expectedColumns: 1,
+        citationStyle: 'vancouver',
+      });
+      expect(v).toEqual(await checkDocxFormat(buf, PROFILE));
     });
 
     it('warns (does not block) when a Vancouver journal uses APA citations', async () => {
@@ -868,13 +871,26 @@ describe('checkDocxFormat', () => {
     it('passes an APA journal with author–year citations in two columns', async () => {
       const buf = await makeDocx({
         cols: 2,
-        body: DEFAULT_BODY + APA_CITES.map((c) => para(c)).join(''),
+        body:
+          DEFAULT_BODY +
+          [
+            ...APA_CITES,
+            'References',
+            'Ali, M. (2021). A study.',
+            'Chen, Z. (2022). A study.',
+            'Jones, B. (2019). A study.',
+            'Smith, A. (2020). A study.',
+          ]
+            .map((c) => para(c))
+            .join(''),
       });
       const v = await checkDocxFormat(buf, PROFILE, {
         expectedColumns: 2,
         citationStyle: 'apa',
       });
-      expect(v).toEqual([]);
+      expect(v).toEqual(
+        await checkDocxFormat(buf, PROFILE, { expectedColumns: 2 }),
+      );
     });
 
     it('warns when an APA journal uses numbered citations', async () => {
@@ -889,6 +905,134 @@ describe('checkDocxFormat', () => {
       expect(cv?.severity).toBe('warning');
       expect(cv?.expected).toBe('APA (Author, Year)');
       expect(cv?.messageAr).toMatch(/APA/);
+    });
+
+    it('warns when the uploaded file has citations and no reference list', async () => {
+      const warnings = await checkDocxFormat(
+        await withCites(['(Smith, 2020)']),
+        PROFILE,
+        {
+          citationStyle: 'apa',
+        },
+      );
+      expect(warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: 'REFERENCE_LIST_MISSING',
+            severity: 'warning',
+          }),
+        ]),
+      );
+      expect(blocking(warnings)).toEqual([]);
+    });
+
+    it('matches narrative and Arabic author-year citations and flags APA list discrepancies', async () => {
+      const v = await checkDocxFormat(
+        await withCites([
+          'Smith (2021) reported the result.',
+          '(الحسن، ٢٠٢٠؛ Missing, 2022)',
+          'قائمة المصادر والمراجع',
+          'الحسن، أحمد. (٢٠٢٠). عنوان المرجع.',
+          'Smith, A. (2021). A study.',
+          'Smith, A. (2021). A duplicate entry.',
+          'Uncited, B. (2019). An unrelated study.',
+          'Appendix A',
+          'Missing, B. (2022). Outside the reference list.',
+        ]),
+        PROFILE,
+        { citationStyle: 'apa' },
+      );
+      expect(
+        v.find((item) => item.code === 'CITATION_UNMATCHED')?.message,
+      ).toBe('Citations without a matching reference: missing, 2022.');
+      expect(v.find((item) => item.code === 'REFERENCE_UNCITED')?.message).toBe(
+        'References without a detected citation: uncited, 2019.',
+      );
+      expect(
+        v.find((item) => item.code === 'REFERENCE_DUPLICATE')?.message,
+      ).toBe('Duplicate reference identifiers: smith, 2021.');
+    });
+
+    it('matches digits and ranges and checks Vancouver order and list membership', async () => {
+      const v = await checkDocxFormat(
+        await withCites([
+          'Evidence [٢–٣] follows.',
+          'Other evidence [1, ٩].',
+          'References',
+          '1. First source.',
+          '2. Second source.',
+          '3. Third source.',
+          '4. Uncited source.',
+        ]),
+        PROFILE,
+        { citationStyle: 'vancouver' },
+      );
+      expect(
+        v.find((item) => item.code === 'CITATION_UNMATCHED')?.message,
+      ).toBe('Citations without a matching reference: 9.');
+      expect(v.find((item) => item.code === 'REFERENCE_UNCITED')?.message).toBe(
+        'References without a detected citation: 4.',
+      );
+      expect(codes(v)).toContain('CITATION_ORDER');
+      expect(blocking(v)).toEqual([]);
+    });
+
+    it('reads linked footnotes, superscript citations, and a decimal Word reference list', async () => {
+      const buf = await makeDocx({
+        body:
+          DEFAULT_BODY +
+          '<w:p><w:r><w:footnoteReference w:id="1"/></w:r></w:p>' +
+          para('٩', { rPr: '<w:vertAlign w:val="superscript"/>' }) +
+          para('References') +
+          ['First source.', 'Second source.']
+            .map((entry) =>
+              para(entry, {
+                pPr: '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="5"/></w:numPr>',
+              }),
+            )
+            .join(''),
+        footnotesXml: `<w:footnotes ${W_NS}><w:footnote w:id="1">${para('Evidence [1, 8].')}</w:footnote><w:footnote w:id="2">${para('Unused [7].')}</w:footnote></w:footnotes>`,
+        numberingXml: `<w:numbering ${W_NS}><w:abstractNum w:abstractNumId="2">
+          <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/></w:lvl>
+          </w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="2"/></w:num></w:numbering>`,
+      });
+      const v = await checkDocxFormat(buf, PROFILE, {
+        citationStyle: 'vancouver',
+      });
+      expect(
+        v.find((item) => item.code === 'CITATION_UNMATCHED')?.message,
+      ).toBe('Citations without a matching reference: 8, 9.');
+      expect(v.find((item) => item.code === 'REFERENCE_UNCITED')?.message).toBe(
+        'References without a detected citation: 2.',
+      );
+      expect(codes(v)).not.toContain('REFERENCE_NUMBERING_MISSING');
+    });
+
+    it('keeps reference-list numbers and bracketed years out of body style detection', async () => {
+      const v = await checkDocxFormat(
+        await withCites([
+          'Recorded in [2000], [2001], and [2002].',
+          'المراجع',
+          '[1] First source.',
+          '[2] Second source.',
+          '[3] Third source.',
+        ]),
+        PROFILE,
+        { citationStyle: 'apa' },
+      );
+      expect(codes(v)).not.toContain('CITATION_STYLE');
+    });
+
+    it('warns when APA reference entries are out of alphabetical order', async () => {
+      const buf = await withCites([
+        '(Adams, 2020; Smith, 2021)',
+        'References',
+        'Smith, A. (2021). A study.',
+        'Adams, A. (2020). Another study.',
+      ]);
+      const v = await checkDocxFormat(buf, PROFILE, { citationStyle: 'apa' });
+      expect(codes(v)).toContain('REFERENCE_ORDER');
+      expect(codes(v)).not.toContain('CITATION_UNMATCHED');
     });
   });
 

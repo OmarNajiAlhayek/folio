@@ -1,0 +1,14 @@
+{
+  "ar": {
+    "fundingStatement": "لم يتلقَّ هذا البحث أي تمويل خارجي.",
+    "conflictOfInterestStatement": "يقرّ المؤلفون بعدم وجود أي تضارب في المصالح.",
+    "ethicalApprovalReference": "الموافقة الأخلاقية غير منطبقة على هذه الدراسة.",
+    "aiUsageStatement": "لم تُستخدم أدوات الذكاء الاصطناعي التوليدي في إعداد هذا البحث أو تحليله."
+  },
+  "en": {
+    "fundingStatement": "This research received no external funding.",
+    "conflictOfInterestStatement": "The authors declare no conflicts of interest.",
+    "ethicalApprovalReference": "Ethics approval is not applicable to this study.",
+    "aiUsageStatement": "Generative AI tools were not used in the preparation or analysis of this research."
+  }
+}

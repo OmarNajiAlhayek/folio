@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input, inputFieldClass } from '@/components/ui/input';
 import { loginSchema, translatedZodResolver } from '@/lib/validation';
-import { OrcidButton, OrcidDivider } from '@/components/auth/orcid-button';
+import { OrcidButton } from '@/components/auth/orcid-button';
 import { CONSTRUCTOR_ENTRY_POINTS_ENABLED } from '@/lib/constructor-entry-points';
 import { parseOrcidAuthError } from '@/lib/orcid-auth';
 import { toast } from '@/lib/toast';
@@ -212,8 +212,8 @@ function LoginForm() {
               {t('signIn')}
             </Button>
 
-            <OrcidDivider />
             <OrcidButton
+              divider="before"
               mode="login"
               next={sanitizeNextParam(searchParams.get('next')) ?? undefined}
               className="w-full"

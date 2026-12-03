@@ -32,9 +32,8 @@ import {
 } from './dto/journal-section.dto';
 
 /**
- * Staff editing of journal metadata and editorial boards. The guard admits
- * anyone holding `journal.edit_metadata`; which journals and which fields is
- * decided in the services, because the guard cannot see memberships.
+ * The guards check route permissions. The services enforce journal
+ * memberships and permissions for individual fields.
  */
 @ApiTags('journals')
 @Controller('journals')
@@ -48,13 +47,19 @@ export class JournalAdminController {
   ) {}
 
   @Get('editable')
-  @Permissions(PERMISSION_SLUGS.JOURNAL_EDIT_METADATA)
+  @Permissions(
+    PERMISSION_SLUGS.JOURNAL_EDIT_METADATA,
+    PERMISSION_SLUGS.JOURNAL_EDIT_ISSN,
+  )
   listEditable(@CurrentUser() user: RequestUser) {
     return this.metadata.listEditable(user);
   }
 
   @Patch(':slug')
-  @Permissions(PERMISSION_SLUGS.JOURNAL_EDIT_METADATA)
+  @Permissions(
+    PERMISSION_SLUGS.JOURNAL_EDIT_METADATA,
+    PERMISSION_SLUGS.JOURNAL_EDIT_ISSN,
+  )
   update(
     @CurrentUser() user: RequestUser,
     @Param('slug') slug: string,

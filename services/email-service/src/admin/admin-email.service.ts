@@ -1,4 +1,5 @@
 import * as Handlebars from 'handlebars';
+import type { AdminEmailTemplateDraft } from '@folio/shared';
 import {
   ConflictException,
   Injectable,
@@ -25,6 +26,7 @@ export type ReminderPolicyView = {
 };
 
 export type EmailTemplateView = {
+  availableVariables: string[];
   templateKey: string;
   locale: string;
   subjectTemplate: string;
@@ -202,19 +204,21 @@ export class AdminEmailService {
     return localeRaw === 'ar' ? 'ar' : 'en';
   }
 
-  private validateHandlebars(
+  private renderValidatedDraft(
     key: AdminEmailTemplateKey,
-    subjectTemplate: string,
-    htmlBody: string,
-    textBody: string,
-  ): void {
-    const ctx = { ...PREVIEW_CONTEXT[key] };
+    { subjectTemplate, htmlBody, textBody }: AdminEmailTemplateDraft,
+    isOverdue?: boolean,
+  ): RenderedTemplateView {
+    const ctx = this.previewContext(key, isOverdue);
     const allowed = Object.keys(ctx);
+    let rendered: RenderedTemplateView;
     try {
       registerFolioEmailPartials(Handlebars);
-      Handlebars.compile(subjectTemplate)(ctx);
-      Handlebars.compile(htmlBody)(ctx);
-      Handlebars.compile(textBody)(ctx);
+      rendered = {
+        subject: Handlebars.compile(subjectTemplate)(ctx),
+        html: Handlebars.compile(htmlBody)(ctx),
+        text: Handlebars.compile(textBody)(ctx),
+      };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       throw new UnprocessableEntityException({
@@ -235,6 +239,15 @@ export class AdminEmailService {
         code: 'TEMPLATE_UNKNOWN_VARIABLE',
       });
     }
+    return rendered;
+  }
+
+  private previewContext(key: AdminEmailTemplateKey, isOverdue?: boolean) {
+    const context = { ...PREVIEW_CONTEXT[key] };
+    if (key === 'reminder-due' && typeof isOverdue === 'boolean') {
+      context.isOverdue = isOverdue;
+    }
+    return context;
   }
 
   async getReminderPolicy(): Promise<ReminderPolicyView> {
@@ -332,6 +345,7 @@ export class AdminEmailService {
     const r = rows[0];
     return {
       templateKey: r.template_key,
+      availableVariables: Object.keys(PREVIEW_CONTEXT[templateKey]),
       locale: r.locale,
       subjectTemplate: r.subject_template,
       htmlBody: r.html_body,
@@ -350,7 +364,11 @@ export class AdminEmailService {
   ): Promise<EmailTemplateView> {
     this.assertTemplateKey(templateKey);
     const locale = this.normalizeTemplateLocale(localeRaw);
-    this.validateHandlebars(templateKey, subjectTemplate, htmlBody, textBody);
+    this.renderValidatedDraft(templateKey, {
+      subjectTemplate,
+      htmlBody,
+      textBody,
+    });
     const expected = new Date(expectedUpdatedAt);
     if (Number.isNaN(expected.getTime())) {
       throw new UnprocessableEntityException({
@@ -393,6 +411,7 @@ export class AdminEmailService {
     const r = updated[0];
     return {
       templateKey: r.template_key,
+      availableVariables: Object.keys(PREVIEW_CONTEXT[templateKey]),
       locale: r.locale,
       subjectTemplate: r.subject_template,
       htmlBody: r.html_body,
@@ -405,8 +424,10 @@ export class AdminEmailService {
     templateKey: string,
     isOverdue: boolean | undefined,
     localeRaw?: string,
+    draft?: AdminEmailTemplateDraft,
   ): Promise<RenderedTemplateView> {
     this.assertTemplateKey(templateKey);
+    if (draft) return this.renderValidatedDraft(templateKey, draft, isOverdue);
     let locale = this.normalizeTemplateLocale(localeRaw);
     let rows = (await this.dataSource.query(
       `SELECT subject_template, html_body, text_body
@@ -439,12 +460,12 @@ export class AdminEmailService {
         code: 'EMAIL_TEMPLATE_NOT_FOUND',
       });
     }
-    const base = { ...PREVIEW_CONTEXT[templateKey] };
-    if (templateKey === 'reminder-due' && typeof isOverdue === 'boolean') {
-      base.isOverdue = isOverdue;
-    }
     try {
-      return await this.templatesService.render(templateKey, locale, base);
+      return await this.templatesService.render(
+        templateKey,
+        locale,
+        this.previewContext(templateKey, isOverdue),
+      );
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       throw new UnprocessableEntityException({

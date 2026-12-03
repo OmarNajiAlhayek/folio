@@ -33,7 +33,7 @@ Repeatable load benchmarks. Full runbook: [`docs/testing-performance.md`](../doc
 | Goal | Command |
 |------|---------|
 | k6 perf fixtures (`[Perf]` published catalog, queue rows) | `cd backend && npm run seed:perf` |
-| Integration catalog (`[Demo]` + author `A. Researcher`) | `cd backend && npm run seed` |
+| Integration catalog (`[Demo]` + author `ريم سامر الخطيب`) | `cd backend && npm run seed` |
 | Both | `npm run seed:all` (from repo root) |
 
 `seed:perf` intentionally skips `[Demo]` published titles. Run `npm run seed` first when you need publication-catalog integration tests or demo UI data alongside perf rows.

@@ -201,19 +201,6 @@ export class DiscussionsController {
     );
   }
 
-  @Get(':id/candidates')
-  async editCandidates(
-    @Req() req: Request,
-    @CurrentUser() actor: RequestUser,
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
-    return this.discussions.candidates(
-      await this.scope(req, actor),
-      DiscussionStage.REVIEW,
-      id,
-    );
-  }
-
   @Get(':id')
   async get(
     @Req() req: Request,
@@ -221,23 +208,6 @@ export class DiscussionsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.discussions.get(await this.scope(req, actor), id);
-  }
-
-  @Patch(':id')
-  @UseGuards(EmailVerifiedGuard)
-  @UseInterceptors(DISCUSSION_FILES)
-  async edit(
-    @Req() req: Request,
-    @CurrentUser() actor: RequestUser,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() raw: Record<string, unknown>,
-    @UploadedFiles() files?: Express.Multer.File[],
-  ) {
-    return this.discussions.edit(
-      await this.scope(req, actor),
-      id,
-      parseDraft(raw ?? {}, files),
-    );
   }
 
   @Post(':id/messages')
@@ -269,29 +239,6 @@ export class DiscussionsController {
     if (typeof closed !== 'boolean')
       throw new BadRequestException('Invalid discussion status');
     return this.discussions.setClosed(await this.scope(req, actor), id, closed);
-  }
-
-  @Delete(':id')
-  @HttpCode(204)
-  @UseGuards(EmailVerifiedGuard)
-  async remove(
-    @Req() req: Request,
-    @CurrentUser() actor: RequestUser,
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
-    return this.discussions.remove(await this.scope(req, actor), id);
-  }
-
-  @Delete(':id/messages/:messageId')
-  @HttpCode(204)
-  @UseGuards(EmailVerifiedGuard)
-  async removeReply(
-    @Req() req: Request,
-    @CurrentUser() actor: RequestUser,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Param('messageId', ParseUUIDPipe) messageId: string,
-  ) {
-    return this.discussions.remove(await this.scope(req, actor), id, messageId);
   }
 
   @Delete(':id/participants/me')

@@ -1,13 +1,10 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { SubmissionFile } from '../entities/submission-file.entity';
-import {
-  ReviewAssignment,
-  AssignmentStatus,
-} from '../entities/review-assignment.entity';
+import { ReviewAssignment } from '../entities/review-assignment.entity';
 import { ReviewRecommendation } from '../entities/review.entity';
 import {
   CopyeditAssignment,
@@ -53,7 +50,7 @@ import { SubmissionAiService } from './submission-ai.service';
 import { PreSubmitAnalysisService } from './pre-submit-analysis.service';
 
 @Injectable()
-export class SubmissionsService implements OnModuleInit {
+export class SubmissionsService {
   constructor(
     @InjectRepository(Submission)
     private readonly submissionsRepo: Repository<Submission>,
@@ -95,35 +92,6 @@ export class SubmissionsService implements OnModuleInit {
     user: RequestUser,
   ): Promise<{ keywordsEn: string[]; keywordsAr: string[] }> {
     return this.ai.suggestKeywords(slug, user);
-  }
-
-  async onModuleInit(): Promise<void> {
-    await this.migrateLegacyAssignmentStatus();
-    await this.migrateLegacyCopyeditAssignmentStatus();
-  }
-
-  /** Map pre-invitation enum value `pending` to `accepted` for existing rows. */
-  private async migrateLegacyAssignmentStatus(): Promise<void> {
-    try {
-      await this.assignmentsRepo.query(
-        `UPDATE review_assignments SET status = $1 WHERE status = $2`,
-        [AssignmentStatus.ACCEPTED, 'pending'],
-      );
-    } catch {
-      /* ignore if column type differs on first sync */
-    }
-  }
-
-  /** Map legacy `completed` copyedit assignment rows to `ready_for_review`. */
-  private async migrateLegacyCopyeditAssignmentStatus(): Promise<void> {
-    try {
-      await this.copyeditAssignmentsRepo.query(
-        `UPDATE copyedit_assignments SET status = $1 WHERE status = $2`,
-        [CopyeditAssignmentStatus.READY_FOR_REVIEW, 'completed'],
-      );
-    } catch {
-      /* ignore on first sync */
-    }
   }
 
   /**

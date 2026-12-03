@@ -15,7 +15,7 @@ import { PAGE_SHELL } from '@/lib/page-shell';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
-import { OrcidButton, OrcidDivider } from '@/components/auth/orcid-button';
+import { OrcidButton } from '@/components/auth/orcid-button';
 
 type CompleteProfileForm = {
   displayName: string;
@@ -133,8 +133,7 @@ export default function CompleteProfilePage() {
           {needsOrcid ? (
             <div className="space-y-3 rounded-xl border border-[#A6CE39]/35 bg-[#A6CE39]/8 p-4">
               <p className="text-sm text-ink/80">{t('orcidRequiredNotice')}</p>
-              <OrcidButton mode="link" className="w-full" />
-              <OrcidDivider />
+              <OrcidButton mode="link" divider="after" className="w-full" />
               <FormField
                 label={t('orcid')}
                 error={errors.orcid}

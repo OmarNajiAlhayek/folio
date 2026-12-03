@@ -270,7 +270,7 @@ async function seedPublishedSample(options: {
   await submissionsService.submitCopyeditNote(
     ceAssignment.slug!,
     copyeditor.id,
-    'Ready for catalog.',
+    'رُوجعت عناوين الجداول والإحالات إلى المراجع. يرجى رفع النسخة النهائية بعد اعتماد التعديلات اللغوية.',
     '',
   );
   await addRevisionManuscriptAfterNote({
@@ -327,7 +327,7 @@ export async function seedPublishedSamples(options: {
     copyeditor,
     title: tPub,
     abstract:
-      'This study examines the impact of digital publishing policies on knowledge economics in Arabic journals, comparing open-access funding models and article processing charges across peer-reviewed Arabic and international outlets from 2020 to 2024.',
+      'This study analyses publishing guidelines and issue archives at ten Arabic and international journals publishing economics research from 2020 to 2024. It compares university-backed journals with those relying on article processing charges. Institutional support was associated with immediate full-text access at no cost to authors.',
     publicationMeta: SAMPLE_PUB1_META,
     manuscriptFilename: 'published.pdf',
     revisionFilename: 'published-revision.pdf',
@@ -344,7 +344,7 @@ export async function seedPublishedSamples(options: {
     copyeditor,
     title: tPub2,
     abstract:
-      'This study analyses open-access policies and their effect on knowledge economics in Arabic peer-reviewed journals, applying documentary analysis to publishing policies of ten journals over 2020–2024, with recommendations for expanding access without compromising the sustainability of academic publishing.',
+      'This study reviews fees, access conditions, and reuse licenses for economics articles published in ten Arabic peer-reviewed journals from 2020 to 2024. Full-text access was more common than a clear reuse license. The study recommends placing license and fee-waiver terms alongside author guidelines.',
     publicationMeta: SAMPLE_PUB2_META,
     manuscriptFilename: 'published-peer.pdf',
     revisionFilename: 'published-peer-revision.pdf',
@@ -361,7 +361,7 @@ export async function seedPublishedSamples(options: {
     copyeditor,
     title: tPub3,
     abstract:
-      'This case report discusses the challenges of informed consent and confidentiality in small-sample clinical studies, with a focus on teaching-hospital contexts and practical recommendations for institutional ethics review boards when statistical power is limited.',
+      'This review examines published guidance on informed consent and data confidentiality in small-sample clinical studies at teaching hospitals. It considers how combining age with a rare diagnosis can identify participants and recommends grouping ages and limiting patient-level details in published tables.',
     publicationMeta: SAMPLE_PUB3_META,
     manuscriptFilename: 'published-medical.pdf',
     revisionFilename: 'published-medical-revision.pdf',
