@@ -257,6 +257,11 @@ take both at the same point in time.
 
 ### Upgrades
 
+For an existing PostgreSQL 17 deployment, stop writers and take database backups
+before switching Compose versions. PostgreSQL 18 uses new data volumes. Restore
+both databases into those volumes and verify the restored data before starting the
+new application and applying its migrations. See [upgrading a PostgreSQL cluster](https://www.postgresql.org/docs/18/upgrading.html).
+
 ```bash
 git pull
 docker compose build
@@ -309,7 +314,7 @@ Exposure:
 
 Data:
 
-- [ ] `uploads`, `postgres-data`, `postgres-email-data` on durable storage
+- [ ] `uploads`, `postgres18-data`, `postgres-email18-data` on durable storage
 - [ ] Scheduled dumps of both databases plus the uploads volume, restore rehearsed
 - [ ] `AUDIT_RETENTION_DAYS` set to the retention policy you can defend
 

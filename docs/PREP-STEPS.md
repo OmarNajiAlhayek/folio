@@ -42,7 +42,7 @@ Set `DB_*`, `JWT_SECRET`, API URL / CORS as needed. **Mail:** only `services/ema
 
 ### Light Docker + native Postgres (recommended on Windows)
 
-1. Create `folio_review` and `folio_email` on local Postgres (**5432**). Run [`scripts/setup-native-postgres.sql`](../scripts/setup-native-postgres.sql) or create manually. Enable **pgvector** on `folio_review` (`CREATE EXTENSION vector`) — required for backend migrations. Windows without pgvector: run [`scripts/install-pgvector-windows.bat`](../scripts/install-pgvector-windows.bat) as Administrator, restart PostgreSQL, then create the extension. The `email` schema must exist in `folio_email` before the first email-service migrate (`CREATE SCHEMA IF NOT EXISTS email;` — included in the SQL script).
+1. Create `folio_review` and `folio_email` on local PostgreSQL 18 (**5432**). Run [`scripts/setup-native-postgres.sql`](../scripts/setup-native-postgres.sql) or create the databases manually. Enable **pgvector** on `folio_review` (`CREATE EXTENSION vector`) before running backend migrations. On Windows, run [`scripts/install-pgvector-windows.bat`](../scripts/install-pgvector-windows.bat) as Administrator to install the extension, then restart PostgreSQL. Create the `email` schema in `folio_email` before running email-service migrations through the CLI. The setup SQL creates it automatically.
 2. `docker compose -f docker-compose.infra.yml up -d` — RabbitMQ, LanguageTool, Typesense only. Or use [`run-dev.bat`](../run-dev.bat) to start infra + app terminals.
 3. `cd backend` → `npm install` → `npm run migrate` → `npm run seed` → `npm run start:dev`.
 4. `cd frontend` → `npm install` → `npm run dev`.

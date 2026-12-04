@@ -147,6 +147,24 @@ type ApprovalRow = {
       }
     });
 
+    it('generates UUIDv7 keys for ORM and direct SQL inserts', async () => {
+      const journal = await journalsRepo.save(
+        journalsRepo.create({
+          slug: `uuid-${suffix}`,
+          titleAr: 'اختبار المعرّف',
+          titleEn: 'UUID test',
+        }),
+      );
+      expect(journal.id.split('-')[2][0]).toBe('7');
+      const rows = await dataSource.query<Array<{ version: number }>>(
+        `INSERT INTO corpus_documents (source_kind, source_ref)
+         VALUES ('back_catalog', $1)
+         RETURNING uuid_extract_version(id) AS version`,
+        [`uuid-test-${suffix}`],
+      );
+      expect(rows).toEqual([{ version: 7 }]);
+    });
+
     async function createUserWithRoles(
       label: string,
       roleSlugs: string[],

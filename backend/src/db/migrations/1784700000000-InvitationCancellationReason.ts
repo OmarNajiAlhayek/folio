@@ -15,7 +15,7 @@ export class InvitationCancellationReason1784700000000 implements MigrationInter
       RETURNING id, invitee_user_id, journal_id
       )
       INSERT INTO notifications (id, user_id, type, title_key, body_key, params, href, idempotency_key)
-      SELECT gen_random_uuid(), c.invitee_user_id, 'editor_invitation_cancelled',
+      SELECT uuidv7(), c.invitee_user_id, 'editor_invitation_cancelled',
         'Notifications.editorInvitationCancelled.title', 'Notifications.editorInvitationCancelled.body',
         jsonb_build_object('journalTitleEn', j.title_en, 'journalTitleAr', j.title_ar),
         '/dashboard', 'editor_invitation_cancelled:' || c.id

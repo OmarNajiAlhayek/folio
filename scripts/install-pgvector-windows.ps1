@@ -1,4 +1,4 @@
-# Install pgvector prebuilt binaries for PostgreSQL 17 on Windows (native dev).
+# Install pgvector prebuilt binaries for PostgreSQL 18 on Windows (native dev).
 # Run as Administrator: right-click PowerShell -> Run as administrator, then:
 #   Set-ExecutionPolicy -Scope Process Bypass
 #   & ".\scripts\install-pgvector-windows.ps1"
@@ -8,17 +8,17 @@
 
 $ErrorActionPreference = 'Stop'
 
-$pgRoot = 'C:\Program Files\PostgreSQL\17'
+$pgRoot = 'C:\Program Files\PostgreSQL\18'
 if (-not (Test-Path $pgRoot)) {
-  Write-Error "PostgreSQL 17 not found at $pgRoot. Adjust `$pgRoot in this script."
+  Write-Error "PostgreSQL 18 not found at $pgRoot. Adjust `$pgRoot in this script."
 }
 
-$zipUrl = 'https://github.com/andreiramani/pgvector_pgsql_windows/releases/download/0.8.2_17.6/vector.v0.8.2-pg17.zip'
-$workDir = Join-Path $env:TEMP 'folio-pgvector-install'
+$zipUrl = 'https://github.com/andreiramani/pgvector_pgsql_windows/releases/download/0.8.2_18.0.2/vector.v0.8.2-pg18.zip'
+$workDir = Join-Path $env:TEMP 'folio-pgvector-pg18-install'
 $zipPath = Join-Path $workDir 'vector.zip'
 
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-Write-Host "Downloading pgvector for PostgreSQL 17..."
+Write-Host "Downloading pgvector for PostgreSQL 18..."
 Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
 Expand-Archive -Path $zipPath -DestinationPath $workDir -Force
 

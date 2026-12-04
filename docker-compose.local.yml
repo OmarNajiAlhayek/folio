@@ -28,7 +28,7 @@ services:
   # ---------------------------------------------------------------------------
 
   postgres:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:pg18
     container_name: folio-postgres
     ports:
       - "5432:5432"
@@ -43,7 +43,7 @@ services:
       - -c
       - pg_stat_statements.track=all
     volumes:
-      - folio-postgres-data:/var/lib/postgresql/data
+      - folio-postgres18-data:/var/lib/postgresql
       - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
@@ -53,7 +53,7 @@ services:
     restart: unless-stopped
 
   postgres-email:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     container_name: folio-postgres-email
     ports:
       - "5433:5432"
@@ -62,7 +62,7 @@ services:
       POSTGRES_PASSWORD: changeme
       POSTGRES_DB: folio_email
     volumes:
-      - folio-postgres-email-data:/var/lib/postgresql/data
+      - folio-postgres-email18-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
@@ -206,7 +206,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  folio-postgres-data:
-  folio-postgres-email-data:
+  folio-postgres18-data:
+  folio-postgres-email18-data:
   folio-rabbitmq-data:
   folio-uploads:

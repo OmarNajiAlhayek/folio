@@ -2,7 +2,7 @@
 
 Getting Folio running on a workstation, and the day-to-day commands.
 
-Prerequisites: **Node.js LTS**, **PostgreSQL 17** (native or containerised), **Python 3.12+**
+Prerequisites: **Node.js LTS**, **PostgreSQL 18** (native or containerised), **Python 3.12+**
 (only for ai-service), **Docker** (optional but recommended for RabbitMQ). Every environment
 variable is documented in [`CONFIGURATION.md`](./CONFIGURATION.md).
 
@@ -89,6 +89,19 @@ docker compose -f docker-compose.local.yml up       # C: infra + all app service
 
 Setup B needs `DB_PORT=5434` in `backend/.env` and `5433` in `services/email-service/.env` —
 which is what the `.env.example` files already ship.
+
+### Reset a PostgreSQL 17 Docker development database
+
+Stop services that write to the two databases. Start `postgres` and `postgres-email`
+with the updated Compose file. The PostgreSQL 18 containers use new volumes, so
+both databases start empty. Create the `email` schema in `folio_email` before
+running email migrations through the CLI. Apply both migration sets and run
+`npm run seed` in `backend/` using the ports for your Compose file.
+
+After verifying both databases and the seed, remove the old Folio database volumes
+and the `pgvector/pgvector:pg17` and `postgres:17-alpine` images if no other Docker
+containers use them. Use `docker volume inspect` to confirm the old volumes belong
+to the intended Compose project. Removing the old volumes permanently deletes their data.
 
 ---
 

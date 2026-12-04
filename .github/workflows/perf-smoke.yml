@@ -6,6 +6,7 @@ on:
     paths:
       - 'perf/**'
       - 'backend/src/**'
+      - 'docker-compose.local.yml'
       - '.github/workflows/perf-smoke.yml'
 
 concurrency:

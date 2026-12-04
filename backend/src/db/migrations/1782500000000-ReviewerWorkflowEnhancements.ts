@@ -43,8 +43,8 @@ export class ReviewerWorkflowEnhancements1782500000000 implements MigrationInter
         )
       `);
       await queryRunner.query(`
-        INSERT INTO "journal_settings" ("key")
-        VALUES ('reviewer_guidelines')
+        INSERT INTO "journal_settings" ("id", "key")
+        VALUES (uuidv7(), 'reviewer_guidelines')
         ON CONFLICT ("key") DO NOTHING
       `);
 

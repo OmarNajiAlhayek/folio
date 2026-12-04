@@ -264,5 +264,5 @@ Read by `docker-compose.yml` itself, not by any service:
 | `FRONTEND_HTTP_PORT` / `BACKEND_HTTP_PORT` / `RABBITMQ_MANAGEMENT_PORT` | `5240` / `5243` / `15672` | Host port mappings |
 | `AI_PIP_EXTRAS` | `corpus` | Python extras baked into the ai-service image |
 | `BACKEND_WITH_CHROMIUM` | `false` | Bundle Chromium for the equation renderer |
-| `POSTGRES_IMAGE_TAG` / `POSTGRES_EMAIL_IMAGE_TAG` / `RABBITMQ_IMAGE_TAG` / `TYPESENSE_IMAGE_TAG` / `LANGUAGETOOL_IMAGE_TAG` | `pg17` / `17-alpine` / `3-management` / `26.0` / `latest` | Pin these for reproducible deploys |
+| `POSTGRES_IMAGE_TAG` / `POSTGRES_EMAIL_IMAGE_TAG` / `RABBITMQ_IMAGE_TAG` / `TYPESENSE_IMAGE_TAG` / `LANGUAGETOOL_IMAGE_TAG` | `pg18` / `18-alpine` / `3-management` / `26.0` / `latest` | Pin these for reproducible deploys |
 | `LANGUAGETOOL_HEAP` | `512m` | JVM max heap |

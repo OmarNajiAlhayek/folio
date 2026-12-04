@@ -3,7 +3,7 @@ setlocal
 set "ROOT=%~dp0.."
 
 echo === Folio native DB bootstrap ===
-echo Requires: folio_review + folio_email on localhost:5432, pgvector on folio_review
+echo Requires: PostgreSQL 18 on localhost:5432 with folio_review, folio_email and pgvector on folio_review
 echo.
 
 where psql >nul 2>&1
