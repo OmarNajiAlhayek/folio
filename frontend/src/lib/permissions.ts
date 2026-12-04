@@ -63,9 +63,15 @@ export function canBrowseAuthorSubmissionsNav(
 
 export type MeProfile = {
   id: string;
+  profileSlug: string;
   email: string;
   displayName: string;
   affiliation: string | null;
+  bio: string | null;
+  profilePublic: boolean;
+  featuredPublicationIds: string[];
+  reviewerProfilePublic: boolean;
+  publicReviewAreas: string | null;
   orcid: string | null;
   reviewKeywords: string | null;
   willingToReview: boolean;

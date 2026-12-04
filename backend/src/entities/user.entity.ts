@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   OneToMany,
   UpdateDateColumn,
 } from 'typeorm';
@@ -14,6 +15,7 @@ import { UserRole } from './user-role.entity';
 import { JournalMembership } from './journal-membership.entity';
 
 @Entity('users')
+@Index('uq_users_profile_slug', ['profileSlug'], { unique: true })
 export class User extends BaseEntity {
   @Column({ unique: true })
   email: string;
@@ -33,9 +35,37 @@ export class User extends BaseEntity {
   @Column({ name: 'display_name' })
   displayName: string;
 
+  @Column({ name: 'profile_slug', type: 'varchar', length: 120 })
+  profileSlug: string;
+
   /** Institution / department (free text). */
   @Column({ type: 'varchar', length: 500, nullable: true })
   affiliation: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  bio: string | null;
+
+  @Column({ name: 'profile_public', type: 'boolean', default: false })
+  profilePublic: boolean;
+
+  @Column({
+    name: 'featured_publication_ids',
+    type: 'uuid',
+    array: true,
+    default: '{}',
+  })
+  featuredPublicationIds: string[];
+
+  @Column({ name: 'reviewer_profile_public', default: false })
+  reviewerProfilePublic: boolean;
+
+  @Column({
+    name: 'public_review_areas',
+    type: 'varchar',
+    length: 500,
+    nullable: true,
+  })
+  publicReviewAreas: string | null;
 
   /** Canonical ORCID (e.g. 0000-0001-2345-6789). */
   @Column({ type: 'varchar', length: 19, nullable: true, unique: true })

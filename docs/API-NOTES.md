@@ -23,7 +23,7 @@ Use stable `code` values for the frontend (e.g. `UNAUTHORIZED`, `FORBIDDEN`, `NO
 - **Auth (automation):** `Authorization: Bearer <token>` when `AUTH_RETURN_BEARER=true` (Playwright, scripts). Bearer requests skip CSRF.
 - **Rate limits:** Exceeded limits return `429` with `code: TOO_MANY_REQUESTS` and message `Too many requests. Please try again in a minute.` Counters are per **handler** (controller + method name), not per URL pattern alone. In-memory storage (single instance); horizontal scale needs Redis-backed `ThrottlerStorage` (same limitation class as the notifications SSE hub).
   - **Global baseline (`default`, IP):** all routes except health probes.
-  - **Public (`public`, IP):** `GET /public/submissions`, `GET /public/manuscript-styles`, and related public handlers — plus `default`.
+  - **Public (`public`, IP):** `GET /public/submissions`, `GET /public/profiles/:slug`, `GET /public/manuscript-styles`, and related public handlers — plus `default`.
   - **Auth (`login` / `register`, IP):** `POST /auth/login`, `POST /auth/register` — plus `default`.
   - **Upload (`upload`, user):** multipart submission uploads and `POST /submissions/import-docx-to-constructor` — plus global `default` @ IP.
   - **DOCX (`docx`, user):** `POST /submissions/generate-docx-standalone`, `POST /submissions/:slug/generate-docx`.
@@ -79,8 +79,9 @@ Pre-production setups may use TypeORM `synchronize: true` or reset the dev datab
 | GET | `/auth/reset-password/validate?token=` | Public | Returns `{ valid: true }` or 400 when token invalid/expired. |
 | POST | `/auth/reset-password` | Public | Body `{ token, password }` — updates password and revokes all refresh sessions. |
 | POST | `/auth/logout` | Authenticated | Clears cookies and revokes the current JWT session id (`jti`) server-side; other devices/sessions stay signed in until their tokens expire. Requires CSRF when using cookie session (not when using `Authorization: Bearer`). |
-| GET | `/auth/me` | Authenticated | Current user + roles + `emailVerified` + `reviewerAvailability` (`available`, `unavailableUntil`, `note`, `maxActiveReviews`). |
-| PATCH | `/auth/me/researcher-profile` | Authenticated | Profile fields, plus reviewer availability: `reviewerAvailable`, `reviewerUnavailableUntil` (`YYYY-MM-DD`, after today UTC; null = open-ended), `reviewerUnavailableNote` (≤ 500), `reviewerMaxActiveReviews` (1–50; null = no limit). `reviewerAvailable: true` clears the date and note. |
+| GET | `/auth/me` | Authenticated | Current user + `profileSlug` + roles + `emailVerified` + `reviewerAvailability` (`available`, `unavailableUntil`, `note`, `maxActiveReviews`). |
+| GET | `/auth/me/researcher-profile/publications?page=1` | Authenticated | The current user's eligible publications, saved featured selections, and pagination for profile editing and preview. |
+| PATCH | `/auth/me/researcher-profile` | Authenticated | Researcher fields include `displayName`, `affiliation`, `bio` (≤ 2,000), `orcid`, `reviewKeywords`, `profilePublic` (opt-in), `featuredPublicationIds` (up to three eligible publication UUIDs), `reviewerProfilePublic` (opt-in), and `publicReviewAreas` (up to 500 characters). Reviewer availability fields: `reviewerAvailable`, `reviewerUnavailableUntil` (`YYYY-MM-DD`, after today UTC; null = open-ended), `reviewerUnavailableNote` (≤ 500), `reviewerMaxActiveReviews` (1–50; null = no limit). `reviewerAvailable: true` clears the date and note. |
 
 **ORCID OAuth** (enabled with `ORCID_ENABLED=true` in `backend/.env`):
 
@@ -198,6 +199,7 @@ Assignment `status`: `invited` (awaiting reviewer response), `accepted` (reviewe
 | GET | `/public/submissions` | Public | `searchMode=keyword` (default) — Postgres FTS + `pg_trgm`; or **Typesense** when `TYPESENSE_ENABLED=true` (weighted multi-field, typo tolerance, prefix match). `searchMode=semantic` requires `q` and `AI_SIMILARITY_ENABLED` on backend + `SIMILARITY_ENABLED` on ai-service; optional `semanticLimit` (1–30, default 20); returns same paginated envelope with `offset` 0. |
 | GET | `/public/submissions/author-suggestions` | Public | Typeahead for catalog author filter. Query: `q` (min 2 chars), optional `limit` (1–20, default 10). |
 | GET | `/public/submissions/:slug` | Public | Published metadata + downloadable files. |
+| GET | `/public/profiles/:slug?page=1` | Public | Opt-in researcher profile, featured publications, total publication count, and up to 50 additional published articles per page. Reviewer status and areas require opt-in and the reviewer role. Private and unknown profiles return 404. |
 | GET | `/public/manuscript-styles` | Public | Constructor / DOCX style profiles. |
 | GET | `/public/journals` | Public | The press: every active journal with article count and latest released issue. |
 | GET | `/public/journals/:slug` | Public | One journal with its **published** issues, newest first. |

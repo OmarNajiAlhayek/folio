@@ -76,7 +76,7 @@ describe('toPublicArticleAuthors', () => {
       contributors: [
         {
           fullName: 'Layla Haddad',
-          email: 'layla@example.edu',
+          email: ' Layla@Example.edu ',
           affiliation: 'Damascus University',
           sortOrder: 0,
           isCorresponding: true,
@@ -84,10 +84,16 @@ describe('toPublicArticleAuthors', () => {
       ],
     });
 
-    const authors = toPublicArticleAuthors(s);
+    const authors = toPublicArticleAuthors(
+      s,
+      new Map([['layla@example.edu', 'layla-haddad']]),
+    );
 
+    expect(authors[0].profileSlug).toBe('layla-haddad');
     expect(authors[0]).not.toHaveProperty('email');
-    expect(JSON.stringify(authors)).not.toContain('layla@example.edu');
+    expect(JSON.stringify(authors).toLowerCase()).not.toContain(
+      'layla@example.edu',
+    );
   });
 
   it('carries the ORCID onto the account holder only', () => {

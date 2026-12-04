@@ -24,6 +24,7 @@ export type PublicArticleAuthor = {
   /** Only the submitting account holds an ORCID; free-text contributors do not. */
   orcid: string | null;
   isCorresponding: boolean;
+  profileSlug?: string;
 };
 
 export type PublicArticleJournal = {
@@ -64,7 +65,10 @@ function sameName(a: string, b: string): boolean {
  * submitting account is instead located by name so its ORCID can be carried
  * across; an unmatched contributor simply has none, which is correct.
  */
-export function toPublicArticleAuthors(s: Submission): PublicArticleAuthor[] {
+export function toPublicArticleAuthors(
+  s: Submission,
+  profiles?: ReadonlyMap<string, string>,
+): PublicArticleAuthor[] {
   const accountName = s.author?.displayName?.trim() ?? '';
   const accountOrcid = s.author?.orcid ?? null;
 
@@ -73,13 +77,26 @@ export function toPublicArticleAuthors(s: Submission): PublicArticleAuthor[] {
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
   if (contributors.length > 0) {
-    return contributors.map((c) => ({
-      fullName: c.fullName,
-      affiliation: c.affiliation?.trim() ? c.affiliation : null,
-      orcid:
-        accountName && sameName(c.fullName, accountName) ? accountOrcid : null,
-      isCorresponding: c.isCorresponding,
-    }));
+    return contributors.map((c) => {
+      const email = c.email?.trim().toLowerCase() ?? '';
+      const primary = email && email === s.author?.email?.toLowerCase();
+      const profileSlug =
+        profiles &&
+        ((primary && s.author?.profilePublic
+          ? s.author.profileSlug
+          : undefined) ??
+          profiles.get(email));
+      return {
+        fullName: c.fullName,
+        affiliation: c.affiliation?.trim() ? c.affiliation : null,
+        orcid:
+          accountName && sameName(c.fullName, accountName)
+            ? accountOrcid
+            : null,
+        isCorresponding: c.isCorresponding,
+        ...(profileSlug && { profileSlug }),
+      };
+    });
   }
 
   // Pre-wizard rows carry no contributor list; the submitting account is then
@@ -91,6 +108,8 @@ export function toPublicArticleAuthors(s: Submission): PublicArticleAuthor[] {
       affiliation: s.author?.affiliation ?? null,
       orcid: accountOrcid,
       isCorresponding: true,
+      ...(profiles &&
+        s.author?.profilePublic && { profileSlug: s.author.profileSlug }),
     },
   ];
 }
@@ -123,10 +142,13 @@ export function toPublicArticleIssue(s: Submission): PublicArticleIssue | null {
   };
 }
 
-export function toPublicArticleCitation(s: Submission): PublicArticleCitation {
+export function toPublicArticleCitation(
+  s: Submission,
+  profiles?: ReadonlyMap<string, string>,
+): PublicArticleCitation {
   return {
     journal: toPublicArticleJournal(s),
     issue: toPublicArticleIssue(s),
-    authors: toPublicArticleAuthors(s),
+    authors: toPublicArticleAuthors(s, profiles),
   };
 }

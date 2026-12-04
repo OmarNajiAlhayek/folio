@@ -1,11 +1,15 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsInt,
   IsISO8601,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -33,6 +37,38 @@ export class PatchResearcherProfileDto {
   @IsString()
   @MaxLength(500)
   affiliation?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 2000, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  bio?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Whether the researcher profile is visible to the public',
+  })
+  @IsOptional()
+  @IsBoolean()
+  profilePublic?: boolean;
+
+  @ApiPropertyOptional({ type: [String], maxItems: 3 })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  featuredPublicationIds?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  reviewerProfilePublic?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 500, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  publicReviewAreas?: string | null;
 
   /**
    * Sets or corrects the iD. It cannot be cleared: every account must keep

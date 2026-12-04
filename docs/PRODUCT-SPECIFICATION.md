@@ -184,7 +184,7 @@ flowchart TB
 - **Login** (`POST /auth/login`): sets access + refresh cookies and CSRF token.
 - **Logout** (`POST /auth/logout`): revokes current session server-side; clears cookies.
 - **Refresh** (`POST /auth/refresh`): rotates tokens from refresh cookie.
-- **Profile**: `GET /auth/me`, `PATCH /auth/me` (locale), `PATCH /auth/me/researcher-profile`.
+- **Profile**: `GET /auth/me`, `PATCH /auth/me` (locale), `PATCH /auth/me/researcher-profile`. Researchers manage visibility, bio, up to three featured works, and optional reviewer information at `/profile`, where they can preview their edits and copy their public link. Opted-in profiles show published work from submitting authors and co-authors matched by verified account email. The reviewer section requires both the reviewer role and explicit opt-in. Profile slugs are generated from display names, disambiguated when needed, and remain stable when the display name changes. Public profile responses never include account email or reviewer-operational data.
 
 ### 4.2 Email verification
 
@@ -375,6 +375,7 @@ Reviewers may also attach **review files** (`kind = review_response`, PDF/DOCX) 
 - `GET /public/submissions/:slug` — detail + downloadable files.
 - `GET /public/submissions/author-suggestions` — author filter typeahead.
 - `GET /public/submissions/:slug/related` — related articles (when similarity index populated).
+- `GET /public/profiles/:slug` — opt-in researcher profile and its published articles; returns 404 when private.
 - `GET /public/manuscript-styles` — constructor / DOCX style profiles.
 
 ### 8.2 Search modes
@@ -470,6 +471,8 @@ Provider: SMTP or `noop` (logs would-be sends in dev).
 | `/login`, `/register` | Public | Auth |
 | `/forgot-password`, `/reset-password`, `/verify-email` | Public / auth | Account recovery / verify |
 | `/complete-profile` | Auth | Post-ORCID profile completion |
+| `/profile` | Auth | Manage researcher profile and public visibility |
+| `/profiles/:slug` | Public | Opt-in researcher profile and published articles |
 | `/dashboard` | Auth | Home, role invitations |
 | `/submissions`, `/submissions/new` | Author | List, create |
 | `/submissions/compose/create`, `/submissions/[slug]/compose` | Author | Word Constructor |

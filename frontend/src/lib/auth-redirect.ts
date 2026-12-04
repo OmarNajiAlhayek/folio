@@ -14,8 +14,8 @@ const PUBLIC_PATHNAMES = new Set([
   '/reset-password',
 ]);
 
-/** Prefixes whose whole subtree is public (portal and catalog reading). */
-const PUBLIC_PREFIXES = ['/publications', '/journals', '/guide'];
+/** Prefixes whose whole subtree is public. */
+const PUBLIC_PREFIXES = ['/publications', '/journals', '/guide', '/profiles'];
 
 export function isPublicPathname(pathname: string): boolean {
   const norm = normalizePathname(pathname);

@@ -152,6 +152,19 @@ export default async function PublicationDetailPage({ params }: Props) {
       ? issue.citationAr
       : issue.citationEn
     : null;
+  const authors = article.authors?.length
+    ? article.authors.map(({ fullName, profileSlug }) => ({
+        name: fullName,
+        profileSlug,
+      }))
+    : article.author?.displayName
+      ? [
+          {
+            name: article.author.displayName,
+            profileSlug: article.author.profileSlug,
+          },
+        ]
+      : [];
 
   return (
     <main className={PAGE_SHELL_NARROW}>
@@ -217,16 +230,35 @@ export default async function PublicationDetailPage({ params }: Props) {
       ) : null}
 
       <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-semibold uppercase tracking-wider text-ink/50 pb-5 border-b border-ink/[0.08] dark:border-white/[0.08]">
-        {article.author?.displayName ? (
-          <div className="flex items-center gap-1.5">
+        {authors.length > 0 && (
+          <div className="flex items-start gap-1.5">
             <UserRound
-              className="size-4 text-accent-2 opacity-75"
+              className="size-4 shrink-0 text-accent-2 opacity-75"
               strokeWidth={2}
               aria-hidden
             />
-            <span>{article.author.displayName}</span>
+            <ul className="flex flex-wrap gap-x-3 gap-y-1.5">
+              {authors.map(({ name, profileSlug }, index) => (
+                <li key={`${index}-${name}`}>
+                  {profileSlug ? (
+                    <Link
+                      href={`/profiles/${encodeURIComponent(profileSlug)}`}
+                      className="hover:text-accent hover:underline"
+                    >
+                      {name}
+                      <span className="sr-only">
+                        {' '}
+                        — {t('viewAuthorProfile')}
+                      </span>
+                    </Link>
+                  ) : (
+                    name
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
-        ) : null}
+        )}
         {article.publishedAt ? (
           <div className="flex items-center gap-1.5">
             <CalendarDays
