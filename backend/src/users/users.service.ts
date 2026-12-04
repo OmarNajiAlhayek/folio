@@ -18,6 +18,7 @@ import {
   In,
   MoreThanOrEqual,
   Not,
+  QueryFailedError,
   Repository,
 } from 'typeorm';
 import type { RequestUser } from '../common/types/request-user';
@@ -63,6 +64,9 @@ import {
   utcToday,
   type ReviewerAvailabilityView,
 } from '../submissions/reviewer-availability';
+import { profileSlugCandidate } from './profile-slug';
+import { Submission } from '../entities/submission.entity';
+import { researcherPublicationsQuery } from '../submissions/researcher-publications.query';
 
 /** A role invitation not answered within this many days stops being valid. */
 export const ROLE_INVITATION_TTL_DAYS = 30;
@@ -78,6 +82,17 @@ function assertOtherAdministrativeTarget(targetId: string, actorId?: string) {
       code: 'SELF_ADMINISTRATION_FORBIDDEN',
     });
   }
+}
+
+function isProfileSlugConflict(error: unknown): boolean {
+  if (!(error instanceof QueryFailedError)) return false;
+  const driverError: unknown = error.driverError;
+  return (
+    typeof driverError === 'object' &&
+    driverError !== null &&
+    'constraint' in driverError &&
+    driverError.constraint === 'uq_users_profile_slug'
+  );
 }
 
 /** Roles a manager may switch on directly; every other role needs an invitation. */
@@ -127,7 +142,13 @@ export type PublicUserProfile = {
   id: string;
   email: string;
   displayName: string;
+  profileSlug: string;
   affiliation: string | null;
+  bio: string | null;
+  profilePublic: boolean;
+  featuredPublicationIds: string[];
+  reviewerProfilePublic: boolean;
+  publicReviewAreas: string | null;
   orcid: string | null;
   reviewKeywords: string | null;
   willingToReview: boolean;
@@ -148,6 +169,21 @@ export type PublicUserProfile = {
   profileComplete: boolean;
   roles: string[];
   permissions: string[];
+};
+
+export type PublicResearcherProfile = {
+  slug: string;
+  displayName: string;
+  affiliation: string | null;
+  bio: string | null;
+  orcid: string | null;
+  reviewKeywords: string | null;
+  reviewer: { areas: string | null } | null;
+};
+
+export type PublicResearcherProfileRecord = PublicResearcherProfile & {
+  userId: string;
+  featuredPublicationIds: string[];
 };
 
 export type PendingRoleInvitationJournal = {
@@ -242,6 +278,17 @@ export class UsersService {
     return this.usersRepo.findOne({ where: { orcid } });
   }
 
+  private async saveWithUniqueProfileSlug(user: User): Promise<User> {
+    for (let suffix = 1; ; suffix += 1) {
+      user.profileSlug = profileSlugCandidate(user.displayName, suffix);
+      try {
+        return await this.usersRepo.save(user);
+      } catch (error) {
+        if (!isProfileSlugConflict(error)) throw error;
+      }
+    }
+  }
+
   async create(data: {
     email: string;
     passwordHash: string;
@@ -260,7 +307,7 @@ export class UsersService {
       reviewKeywords: data.reviewKeywords ?? null,
       willingToReview: data.willingToReview ?? false,
     });
-    const saved = await this.usersRepo.save(user);
+    const saved = await this.saveWithUniqueProfileSlug(user);
     await this.rbacService.addAuthorRoleIfNone(saved.id);
     return saved;
   }
@@ -282,7 +329,7 @@ export class UsersService {
       willingToReview: false,
       emailVerifiedAt: data.emailVerified ? new Date() : null,
     });
-    const saved = await this.usersRepo.save(user);
+    const saved = await this.saveWithUniqueProfileSlug(user);
     await this.rbacService.addAuthorRoleIfNone(saved.id);
     return saved;
   }
@@ -608,7 +655,13 @@ export class UsersService {
       id: user.id,
       email: user.email,
       displayName: user.displayName,
+      profileSlug: user.profileSlug,
       affiliation: user.affiliation,
+      bio: user.bio,
+      profilePublic: user.profilePublic,
+      featuredPublicationIds: user.featuredPublicationIds ?? [],
+      reviewerProfilePublic: user.reviewerProfilePublic ?? false,
+      publicReviewAreas: user.publicReviewAreas ?? null,
       orcid: user.orcid,
       reviewKeywords: user.reviewKeywords,
       willingToReview: user.willingToReview,
@@ -627,11 +680,41 @@ export class UsersService {
     };
   }
 
+  async toPublicResearcherProfileBySlug(
+    slug: string,
+  ): Promise<PublicResearcherProfileRecord | null> {
+    const user = await this.usersRepo.findOne({
+      where: { profileSlug: slug, profilePublic: true },
+    });
+    if (!user || !user.profilePublic) return null;
+    const reviewerRoles = user.reviewerProfilePublic
+      ? (await this.rbacService.getEffectiveForUser(user.id)).roleSlugs
+      : [];
+    return {
+      userId: user.id,
+      slug: user.profileSlug,
+      displayName: user.displayName,
+      affiliation: user.affiliation,
+      bio: user.bio,
+      orcid: user.orcid,
+      reviewKeywords: user.reviewKeywords,
+      reviewer: reviewerRoles.includes(ROLE_SLUGS.REVIEWER)
+        ? { areas: user.publicReviewAreas }
+        : null,
+      featuredPublicationIds: user.featuredPublicationIds ?? [],
+    };
+  }
+
   async patchMyResearcherProfile(
     userId: string,
     data: {
       displayName?: string;
       affiliation?: string | null;
+      bio?: string | null;
+      profilePublic?: boolean;
+      featuredPublicationIds?: string[];
+      reviewerProfilePublic?: boolean;
+      publicReviewAreas?: string | null;
       orcid?: string | null;
       reviewKeywords?: string | null;
       willingToReview?: boolean;
@@ -660,6 +743,31 @@ export class UsersService {
       patch.displayName = name;
     }
     if (data.affiliation !== undefined) patch.affiliation = data.affiliation;
+    if (data.bio !== undefined) patch.bio = data.bio;
+    if (data.profilePublic !== undefined)
+      patch.profilePublic = data.profilePublic;
+    if (typeof data.reviewerProfilePublic === 'boolean')
+      patch.reviewerProfilePublic = data.reviewerProfilePublic;
+    if (data.publicReviewAreas !== undefined)
+      patch.publicReviewAreas = data.publicReviewAreas?.trim() || null;
+    if (data.featuredPublicationIds) {
+      const ids = data.featuredPublicationIds.map((id) => id.toLowerCase());
+      if (ids.length > 0) {
+        const eligibleCount = await researcherPublicationsQuery(
+          this.usersRepo.manager.getRepository(Submission),
+          userId,
+        )
+          .andWhere('s.id IN (:...ids)', { ids })
+          .getCount();
+        if (eligibleCount !== ids.length || ids.length > 3) {
+          throw new BadRequestException({
+            message: 'Choose up to three of your published articles.',
+            code: 'VALIDATION_ERROR',
+          });
+        }
+      }
+      patch.featuredPublicationIds = ids;
+    }
     // Set or corrected, never cleared: every account keeps an ORCID iD.
     if (typeof data.orcid === 'string' && data.orcid !== user.orcid) {
       const verified = await this.oauthRepo.exists({

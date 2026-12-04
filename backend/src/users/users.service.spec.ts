@@ -15,17 +15,26 @@ import { AuthService } from '../auth/auth.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EventPublisherService } from '../messaging/event-publisher.service';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
+import { QueryFailedError } from 'typeorm';
 
 describe('UsersService', () => {
   let service: UsersService;
   let getManyAndCount: jest.Mock;
   let roleInvFind: jest.Mock;
   let getEffectiveForUsers: jest.Mock;
+  let getEffectiveForUser: jest.Mock;
+  let findUserById: jest.Mock;
+  let createUser: jest.Mock;
+  let saveUser: jest.Mock;
 
   beforeEach(async () => {
+    getEffectiveForUser = jest.fn();
     getManyAndCount = jest.fn();
     roleInvFind = jest.fn().mockResolvedValue([]);
     getEffectiveForUsers = jest.fn();
+    findUserById = jest.fn();
+    createUser = jest.fn();
+    saveUser = jest.fn();
 
     const qb = {
       select: jest.fn().mockReturnThis(),
@@ -38,6 +47,9 @@ describe('UsersService', () => {
     };
 
     const usersRepo = {
+      create: createUser,
+      findOne: findUserById,
+      save: saveUser,
       manager: {
         getRepository: () => ({
           find: jest.fn().mockResolvedValue([
@@ -76,7 +88,11 @@ describe('UsersService', () => {
         { provide: StaffReleaseService, useValue: {} },
         {
           provide: RbacService,
-          useValue: { getEffectiveForUsers },
+          useValue: {
+            getEffectiveForUsers,
+            getEffectiveForUser,
+            addAuthorRoleIfNone: jest.fn().mockResolvedValue(undefined),
+          },
         },
         {
           provide: AuthService,
@@ -110,6 +126,92 @@ describe('UsersService', () => {
 
     expect(result).toEqual({ items: [], total: 0 });
     expect(roleInvFind).not.toHaveBeenCalled();
+  });
+
+  it('only returns explicitly public researcher fields by slug', async () => {
+    findUserById.mockResolvedValue({
+      id: 'user-1',
+      profileSlug: 'researcher',
+      email: 'private@example.test',
+      displayName: 'Researcher',
+      affiliation: 'University',
+      bio: 'Research bio',
+      profilePublic: true,
+      orcid: '0000-0002-1825-0097',
+      reviewKeywords: 'linguistics',
+      reviewerAvailable: false,
+      reviewerUnavailableNote: 'Private reviewer note',
+      publicReviewAreas: 'Not shared',
+    });
+
+    await expect(
+      service.toPublicResearcherProfileBySlug('researcher'),
+    ).resolves.toEqual({
+      userId: 'user-1',
+      slug: 'researcher',
+      displayName: 'Researcher',
+      affiliation: 'University',
+      bio: 'Research bio',
+      orcid: '0000-0002-1825-0097',
+      reviewKeywords: 'linguistics',
+      reviewer: null,
+      featuredPublicationIds: [],
+    });
+    expect(getEffectiveForUser).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [[ROLE_SLUGS.REVIEWER], { areas: 'Linguistics' }],
+    [[ROLE_SLUGS.AUTHOR], null],
+  ])(
+    'gates public review areas using the actual role %j',
+    async (roleSlugs, reviewer) => {
+      findUserById.mockResolvedValue({
+        id: 'user-1',
+        profilePublic: true,
+        reviewerProfilePublic: true,
+        publicReviewAreas: 'Linguistics',
+      });
+      getEffectiveForUser.mockResolvedValue({ roleSlugs });
+      await expect(
+        service.toPublicResearcherProfileBySlug('researcher'),
+      ).resolves.toMatchObject({ reviewer });
+    },
+  );
+
+  it('does not expose profiles unless the owner opted in', async () => {
+    findUserById.mockResolvedValue({
+      id: 'user-1',
+      profilePublic: false,
+    });
+
+    await expect(
+      service.toPublicResearcherProfileBySlug('researcher'),
+    ).resolves.toBeNull();
+  });
+
+  it('retries a profile slug collision with a numeric suffix', async () => {
+    const user = { id: 'user-1', displayName: 'Ada Lovelace' };
+    const attemptedSlugs: string[] = [];
+    createUser.mockReturnValue(user);
+    saveUser.mockImplementation((candidate: { profileSlug: string }) => {
+      attemptedSlugs.push(candidate.profileSlug);
+      if (attemptedSlugs.length === 1) {
+        throw new QueryFailedError('INSERT', [], {
+          code: '23505',
+          constraint: 'uq_users_profile_slug',
+        });
+      }
+      return candidate;
+    });
+
+    await service.create({
+      email: 'ada@example.test',
+      passwordHash: 'hash',
+      displayName: user.displayName,
+    });
+
+    expect(attemptedSlugs).toEqual(['ada-lovelace', 'ada-lovelace-2']);
   });
 
   it('listForRoleAdmin maps roles and pending invitations', async () => {

@@ -12,6 +12,7 @@ import {
   Pencil,
   ScrollText,
   SlidersHorizontal,
+  UserRound,
   Users,
 } from 'lucide-react';
 import {
@@ -25,6 +26,7 @@ export type NavHref =
   | '/journals'
   | '/guide'
   | '/dashboard'
+  | '/profile'
   | '/submissions'
   | '/editor'
   | '/section-editor'
@@ -42,6 +44,7 @@ export type NavLabelKey =
   | 'journals'
   | 'userGuide'
   | 'dashboard'
+  | 'profile'
   | 'submissions'
   | 'editor'
   | 'sectionEditor'
@@ -100,6 +103,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     labelKey: 'dashboard',
     match: 'exact',
     icon: LayoutDashboard,
+    isVisible: ({ signedIn }) => signedIn,
+  },
+  {
+    href: '/profile',
+    labelKey: 'profile',
+    match: 'exact',
+    icon: UserRound,
     isVisible: ({ signedIn }) => signedIn,
   },
   {

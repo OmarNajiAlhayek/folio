@@ -35,6 +35,7 @@ import type { SeedContext } from './seed/context';
 import { seedCatalogFixtures } from './seed/catalog-fixtures';
 import { seedPerfFixtures } from './seed/perf-fixtures';
 import { seedPublishedSamples } from './seed/published-samples';
+import { seedResearcherProfileFixtures } from './seed/researcher-profiles';
 import { resetAllDevData, resetSampleSubmissions } from './seed/reset';
 import { printSeedSummary } from './seed/summary';
 import { seedWorkflowSamples } from './seed/workflow-samples';
@@ -78,7 +79,11 @@ async function run() {
     )) as [{ acquired: boolean }];
     if (!acquired)
       throw new Error('A Folio seed is already running for this database');
-    await runSeed(app, dataSource, resetAll, resetSample);
+    if (process.argv.includes('--profiles-only')) {
+      await seedResearcherProfileFixtures(dataSource);
+    } else {
+      await runSeed(app, dataSource, resetAll, resetSample);
+    }
   } finally {
     if (seedLock.isInitialized) {
       await lockSession.release();
@@ -159,6 +164,7 @@ async function runSeed(
   await seedSubmissionSections(dataSource);
   if (process.env.SEED_PERF_FIXTURES !== '1') {
     await seedCatalogFixtures(ctx, press, journalStaff);
+    await seedResearcherProfileFixtures(dataSource);
   }
 
   if (

@@ -12,6 +12,7 @@ export type PublicationAuthor = {
   /** Only the submitting account holds one; free-text co-authors do not. */
   orcid: string | null;
   isCorresponding: boolean;
+  profileSlug?: string;
 };
 
 export type PublicationJournalRef = {
@@ -57,7 +58,7 @@ export type PublicationDetail = {
   issue?: PublicationIssueRef | null;
   /** Complete author list, in the order entered on the submission. */
   authors?: PublicationAuthor[];
-  author?: { displayName: string };
+  author?: { displayName: string; profileSlug?: string | null };
   files: PublicationFile[];
 };
 

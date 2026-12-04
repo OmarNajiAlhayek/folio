@@ -79,22 +79,39 @@ describe('isPublicPathname', () => {
     expect(isPublicPathname(path)).toBe(true);
   });
 
-  it.each(['/publications', '/publications/some-article', '/', '/login', '/guide', '/ar/guide/statuses'])(
-    'keeps %s public',
-    (path) => {
-      expect(isPublicPathname(path)).toBe(true);
-    },
-  );
+  it.each([
+    '/publications',
+    '/publications/some-article',
+    '/',
+    '/login',
+    '/guide',
+    '/ar/guide/statuses',
+  ])('keeps %s public', (path) => {
+    expect(isPublicPathname(path)).toBe(true);
+  });
 
-  it.each(['/dashboard', '/submissions', '/editor', '/journal-manager/users'])(
-    'keeps %s behind auth',
-    (path) => {
-      expect(isPublicPathname(path)).toBe(false);
-    },
-  );
+  it.each([
+    '/profiles/researcher',
+    '/en/profiles/researcher',
+    '/ar/profiles/researcher',
+  ])('allows signed-out access to %s', (path) => {
+    expect(isPublicPathname(path)).toBe(true);
+  });
+
+  it.each([
+    '/dashboard',
+    '/submissions',
+    '/editor',
+    '/journal-manager/users',
+    '/en/profile',
+    '/ar/profile',
+  ])('keeps %s behind auth', (path) => {
+    expect(isPublicPathname(path)).toBe(false);
+  });
 
   it('does not treat a lookalike prefix as public', () => {
     expect(isPublicPathname('/journals-admin')).toBe(false);
     expect(isPublicPathname('/guide-admin')).toBe(false);
+    expect(isPublicPathname('/profiles-admin')).toBe(false);
   });
 });

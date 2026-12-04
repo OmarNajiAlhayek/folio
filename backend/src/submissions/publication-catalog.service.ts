@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Submission } from '../entities/submission.entity';
+import { User } from '../entities/user.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import { AiClientService } from '../ai/ai-client.service';
 import { AiJobsService } from '../ai-jobs/ai-jobs.service';
@@ -28,6 +29,10 @@ import {
   type PublishedAuthorSuggestionRow,
 } from './publication-catalog-search.util';
 import { isSimilarityCorpusArticleId } from './publication-similarity.util';
+import {
+  RESEARCHER_PUBLICATIONS_PAGE_SIZE,
+  researcherPublicationsQuery,
+} from './researcher-publications.query';
 
 export type PublicationListItem = {
   id: string;
@@ -142,6 +147,68 @@ export class PublicationCatalogService {
       qb.skip(offset).take(limit).getMany(),
     ]);
     return { items, total };
+  }
+
+  async findPublishedByAuthorId(
+    authorId: string,
+    featuredIds: string[],
+    page: number,
+    excludeFeatured = false,
+  ) {
+    const query = researcherPublicationsQuery(this.submissionsRepo, authorId)
+      .leftJoinAndSelect('s.author', 'author')
+      .leftJoinAndSelect('s.journal', 'journal');
+    const featured = featuredIds.length
+      ? await query
+          .clone()
+          .andWhere('s.id IN (:...featuredIds)', { featuredIds })
+          .getMany()
+      : [];
+    const featuredById = new Map(featured.map((item) => [item.id, item]));
+    if (excludeFeatured && featuredIds.length) {
+      query.andWhere('s.id NOT IN (:...featuredIds)', { featuredIds });
+    }
+    const pageSize = RESEARCHER_PUBLICATIONS_PAGE_SIZE;
+    const offset = (page - 1) * pageSize;
+    const [submissions, total] = await query
+      .orderBy('s.publishedAt', 'DESC', 'NULLS LAST')
+      .addOrderBy('s.id', 'DESC')
+      .skip(offset)
+      .take(pageSize)
+      .getManyAndCount();
+
+    return {
+      items: submissions.map((item) => this.toPublicationListItem(item)),
+      featured: featuredIds.flatMap((id) => {
+        const item = featuredById.get(id);
+        return item ? [this.toPublicationListItem(item)] : [];
+      }),
+      total: total + (excludeFeatured ? featured.length : 0),
+      hasMore: offset + pageSize < total,
+      pageSize,
+    };
+  }
+
+  async findPublicContributorProfiles(
+    contributors: Submission['contributors'],
+  ) {
+    const emails = [
+      ...new Set(
+        (contributors ?? []).flatMap(({ email }) =>
+          email?.trim() ? [email.trim().toLowerCase()] : [],
+        ),
+      ),
+    ];
+    if (!emails.length) return new Map<string, string>();
+    const profiles = await this.submissionsRepo.manager
+      .getRepository(User)
+      .createQueryBuilder('u')
+      .select('lower(u.email)', 'email')
+      .addSelect('u.profile_slug', 'slug')
+      .where('lower(u.email) IN (:...emails)', { emails })
+      .andWhere('u.email_verified_at IS NOT NULL AND u.profile_public = true')
+      .getRawMany<{ email: string; slug: string }>();
+    return new Map(profiles.map(({ email, slug }) => [email, slug]));
   }
 
   async findPublishedAuthorSuggestions(

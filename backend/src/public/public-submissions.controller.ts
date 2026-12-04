@@ -127,6 +127,9 @@ export class PublicSubmissionsController {
   @Get(':slug')
   async detail(@Param('slug') slug: string) {
     const s = await this.catalog.findPublishedOne(slug);
+    const profiles = await this.catalog.findPublicContributorProfiles(
+      s.contributors,
+    );
     const files = (s.files ?? []).filter((f) => f.isPublic);
     return {
       id: s.id,
@@ -139,10 +142,11 @@ export class PublicSubmissionsController {
       keywordsAr: s.keywordsAr,
       articleType: s.articleType,
       publishedAt: s.publishedAt,
-      ...toPublicArticleCitation(s),
+      ...toPublicArticleCitation(s, profiles),
       author: s.author
         ? {
             displayName: s.author.displayName,
+            profileSlug: s.author.profilePublic ? s.author.profileSlug : null,
           }
         : undefined,
       files: files.map((f) => ({
