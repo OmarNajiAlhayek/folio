@@ -30,6 +30,25 @@ const enabled =
     if (data?.isInitialized) await data.destroy();
   });
 
+  it('generates UUIDv7 keys for email log and reminder SQL inserts', async () => {
+    const reference = randomUUID();
+    const logs = await data.query(
+      `INSERT INTO email.email_log (idempotency_key, recipient, template, context)
+       VALUES ($1, 'test@example.test', 'reminder-due', '{}')
+       RETURNING uuid_extract_version(id) AS version`,
+      [reference],
+    );
+    const reminders = await data.query(
+      `INSERT INTO email.reminder
+         (assignment_slug, reviewer_id, reviewer_email, reviewer_display_name, kind, send_at)
+       VALUES ($1, $1, 'test@example.test', 'Test reviewer', 'review_due_soon', now())
+       RETURNING uuid_extract_version(id) AS version`,
+      [reference],
+    );
+    expect(logs).toEqual([{ version: 7 }]);
+    expect(reminders).toEqual([{ version: 7 }]);
+  });
+
   it.each([3, 4, 5])(
     'checks the API, stored policy and database at %i days',
     async (value) => {

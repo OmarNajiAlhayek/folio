@@ -177,10 +177,10 @@ def insert_submission(conn, author_id: str, title: str, content: dict) -> str:
         cur.execute(
             """
             INSERT INTO submissions
-                (id, author_id, slug, title, abstract, constructor_content,
-                 status, originality_confirmed, disciplines, discipline_suggested_labels)
-            VALUES (gen_random_uuid(), %s, %s, %s, %s, %s::jsonb,
-                    'submitted', true, '{}', '{}')
+                (author_id, journal_id, slug, title, abstract, constructor_content,
+                 status, originality_confirmed)
+            VALUES (%s, (SELECT id FROM journals WHERE slug = 'econj'),
+                    %s, %s, %s, %s::jsonb, 'submitted', true)
             """,
             (author_id, slug, title, "ملخص تجريبي لاختبار كشف الاقتباس.", json.dumps(content)),
         )

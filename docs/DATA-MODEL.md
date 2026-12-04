@@ -2,7 +2,7 @@
 
 PostgreSQL as the system of record. Role workflows: [`feature-report.md`](./feature-report.md). API resources: [`API-NOTES.md`](./API-NOTES.md).
 
-**Primary keys:** entity `id` columns are PostgreSQL `uuid`, generated in application code as **UUID v7** (time-ordered, RFC 4122) via `generateEntityId()` from `@folio/shared`. Public workflow URLs use **slugs** on `Submission`, `ReviewAssignment`, `CopyeditAssignment`, `Role`, and `Permission` — not the raw UUID.
+Generated `uuid` primary keys use **UUIDv7** (RFC 9562). Application code uses `generateEntityId()` from `@folio/shared`, and PostgreSQL 18 uses `DEFAULT uuidv7()` when an insert omits `id`. Public workflow URLs use slugs for submissions, assignments, roles, and permissions.
 
 ## Entities
 

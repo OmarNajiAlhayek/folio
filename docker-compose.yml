@@ -39,7 +39,7 @@ services:
 
   postgres:
     <<: *service-defaults
-    image: pgvector/pgvector:${POSTGRES_IMAGE_TAG:-pg17}
+    image: pgvector/pgvector:${POSTGRES_IMAGE_TAG:-pg18}
     environment:
       POSTGRES_USER: ${DB_USERNAME:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
@@ -51,7 +51,7 @@ services:
       - -c
       - pg_stat_statements.track=all
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres18-data:/var/lib/postgresql
       # Creates the pgvector extension the similarity/plagiarism stages need.
       - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
@@ -71,13 +71,13 @@ services:
 
   postgres-email:
     <<: *service-defaults
-    image: postgres:${POSTGRES_EMAIL_IMAGE_TAG:-17-alpine}
+    image: postgres:${POSTGRES_EMAIL_IMAGE_TAG:-18-alpine}
     environment:
       POSTGRES_USER: ${EMAIL_DB_USERNAME:-postgres}
       POSTGRES_PASSWORD: ${EMAIL_DB_PASSWORD:?set EMAIL_DB_PASSWORD in .env}
       POSTGRES_DB: ${EMAIL_DB_DATABASE:-folio_email}
     volumes:
-      - postgres-email-data:/var/lib/postgresql/data
+      - postgres-email18-data:/var/lib/postgresql
     healthcheck:
       test:
         [
@@ -343,8 +343,8 @@ services:
         condition: service_healthy
 
 volumes:
-  postgres-data:
-  postgres-email-data:
+  postgres18-data:
+  postgres-email18-data:
   rabbitmq-data:
   typesense-data:
   ai-model-cache:
