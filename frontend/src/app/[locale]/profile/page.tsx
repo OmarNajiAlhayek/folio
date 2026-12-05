@@ -80,25 +80,13 @@ export default function ResearcherProfilePage() {
     });
   }, [me, reset]);
 
-  const publicationKey = ['researcher-profile-publications', me?.id];
-  const publicationsQuery = useInfiniteQuery({
-    queryKey: publicationKey,
-    enabled: !!me,
-    initialPageParam: 1,
-    queryFn: ({ pageParam, signal }) =>
-      apiJson<ResearcherPublicationOptions>(
-        `/auth/me/researcher-profile/publications?page=${pageParam}`,
-        { signal },
-      ),
-    getNextPageParam: (last, pages) =>
-      last.hasMore ? pages.length + 1 : undefined,
-  });
   const [
     displayName,
     affiliation,
     bio,
     orcid,
     reviewKeywords,
+    profilePublic,
     selectedIds,
     reviewerProfilePublic,
     publicReviewAreas,
@@ -110,10 +98,24 @@ export default function ResearcherProfilePage() {
       'bio',
       'orcid',
       'reviewKeywords',
+      'profilePublic',
       'featuredPublicationIds',
       'reviewerProfilePublic',
       'publicReviewAreas',
     ],
+  });
+  const publicationKey = ['researcher-profile-publications', me?.id];
+  const publicationsQuery = useInfiniteQuery({
+    queryKey: publicationKey,
+    enabled: !!me && (profilePublic || preview),
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) =>
+      apiJson<ResearcherPublicationOptions>(
+        `/auth/me/researcher-profile/publications?page=${pageParam}`,
+        { signal },
+      ),
+    getNextPageParam: (last, pages) =>
+      last.hasMore ? pages.length + 1 : undefined,
   });
   const pages = publicationsQuery.data?.pages ?? [];
   const firstPage = pages[0];
@@ -295,89 +297,106 @@ export default function ResearcherProfilePage() {
             />
           </FormField>
 
-          <fieldset className="space-y-3 rounded-xl border border-ink/10 p-4">
-            <legend className="px-1 text-sm font-semibold text-ink">
-              {t('featuredPublications')}
-            </legend>
-            <p className="text-sm text-ink/65">
-              {t('featuredHint', { count: selectedIds.length })}
-            </p>
-            {publicationsQuery.isPending && (
-              <p className="text-sm text-ink/65">{t('loadingWorks')}</p>
-            )}
-            {publicationsQuery.isError && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void publicationsQuery.refetch()}
-              >
-                {t('retryWorks')}
-              </Button>
-            )}
-            {firstPage?.total === 0 && (
-              <p className="text-sm text-ink/65">
-                {t('noEligiblePublications')}
+          <label className="group flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-ink/10 bg-ink/[0.015] p-4 transition-colors hover:border-ink/20 hover:bg-ink/[0.03] has-[:checked]:border-accent/40 has-[:checked]:bg-accent/[0.04] focus-within:ring-2 focus-within:ring-accent/30">
+            <div className="space-y-1.5">
+              <span className="block text-sm font-semibold text-ink/90">
+                {t('publicVisibility')}
+              </span>
+              <p className="text-xs leading-relaxed text-ink/60">
+                {t('publicVisibilityHint')}
               </p>
-            )}
-            {hasUnavailableFeatured && (
-              <div className="flex flex-wrap items-center gap-2 text-sm text-ink/65">
-                <span>{t('unavailableFeatured')}</span>
+            </div>
+            <div className="relative mt-0.5 shrink-0">
+              <input
+                type="checkbox"
+                {...register('profilePublic')}
+                className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0"
+              />
+              <div className="h-6 w-11 rounded-full bg-ink/15 transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent/40" />
+              <div className="pointer-events-none absolute start-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5 rtl:peer-checked:-translate-x-5" />
+            </div>
+          </label>
+
+          {profilePublic && publicationsQuery.isPending && (
+            <p className="text-sm text-ink/65">{t('loadingWorks')}</p>
+          )}
+          {profilePublic && publicationsQuery.isError && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void publicationsQuery.refetch()}
+            >
+              {t('retryWorks')}
+            </Button>
+          )}
+          {profilePublic && (options.length > 0 || hasUnavailableFeatured) && (
+            <fieldset className="space-y-3 rounded-xl border border-ink/10 p-4">
+              <legend className="px-1 text-sm font-semibold text-ink">
+                {t('featuredPublications')}
+              </legend>
+              <p className="text-sm text-ink/65">
+                {t('featuredHint', { count: selectedIds.length })}
+              </p>
+              {hasUnavailableFeatured && (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-ink/65">
+                  <span>{t('unavailableFeatured')}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setValue(
+                        'featuredPublicationIds',
+                        featured.map(({ id }) => id),
+                        { shouldDirty: true },
+                      )
+                    }
+                  >
+                    {t('clearUnavailableFeatured')}
+                  </Button>
+                </div>
+              )}
+              {options.length > 0 && (
+                <div className="max-h-64 space-y-1 overflow-auto">
+                  {options.map((item) => {
+                    const checked = selectedIds.includes(item.id);
+                    return (
+                      <label
+                        key={item.id}
+                        className="flex items-start gap-3 rounded-md p-2 text-sm hover:bg-ink/5"
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 size-4 shrink-0 accent-accent"
+                          checked={checked}
+                          disabled={!checked && selectedIds.length >= 3}
+                          onChange={(event) =>
+                            setValue(
+                              'featuredPublicationIds',
+                              event.target.checked
+                                ? [...selectedIds, item.id]
+                                : selectedIds.filter((id) => id !== item.id),
+                              { shouldDirty: true },
+                            )
+                          }
+                        />
+                        {researcherPublicationTitle(item, locale)}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+              {publicationsQuery.hasNextPage && (
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() =>
-                    setValue(
-                      'featuredPublicationIds',
-                      featured.map(({ id }) => id),
-                      { shouldDirty: true },
-                    )
-                  }
+                  loading={publicationsQuery.isFetchingNextPage}
+                  onClick={() => void publicationsQuery.fetchNextPage()}
                 >
-                  {t('clearUnavailableFeatured')}
+                  {t('loadMoreWorks')}
                 </Button>
-              </div>
-            )}
-            {options.length > 0 && (
-              <div className="max-h-64 space-y-1 overflow-auto">
-                {options.map((item) => {
-                  const checked = selectedIds.includes(item.id);
-                  return (
-                    <label
-                      key={item.id}
-                      className="flex items-start gap-3 rounded-md p-2 text-sm hover:bg-ink/5"
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 size-4 shrink-0 accent-accent"
-                        checked={checked}
-                        disabled={!checked && selectedIds.length >= 3}
-                        onChange={(event) =>
-                          setValue(
-                            'featuredPublicationIds',
-                            event.target.checked
-                              ? [...selectedIds, item.id]
-                              : selectedIds.filter((id) => id !== item.id),
-                            { shouldDirty: true },
-                          )
-                        }
-                      />
-                      {researcherPublicationTitle(item, locale)}
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-            {publicationsQuery.hasNextPage && (
-              <Button
-                type="button"
-                variant="outline"
-                loading={publicationsQuery.isFetchingNextPage}
-                onClick={() => void publicationsQuery.fetchNextPage()}
-              >
-                {t('loadMoreWorks')}
-              </Button>
-            )}
-          </fieldset>
+              )}
+            </fieldset>
+          )}
 
           {canShowReviewer && (
             <fieldset className="space-y-3 rounded-xl border border-ink/10 p-4">
@@ -403,26 +422,6 @@ export default function ResearcherProfilePage() {
               )}
             </fieldset>
           )}
-
-          <label className="group flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-ink/10 bg-ink/[0.015] p-4 transition-colors hover:border-ink/20 hover:bg-ink/[0.03] has-[:checked]:border-accent/40 has-[:checked]:bg-accent/[0.04] focus-within:ring-2 focus-within:ring-accent/30">
-            <div className="space-y-1.5">
-              <span className="block text-sm font-semibold text-ink/90">
-                {t('publicVisibility')}
-              </span>
-              <p className="text-xs leading-relaxed text-ink/60">
-                {t('publicVisibilityHint')}
-              </p>
-            </div>
-            <div className="relative mt-0.5 shrink-0">
-              <input
-                type="checkbox"
-                {...register('profilePublic')}
-                className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0"
-              />
-              <div className="h-6 w-11 rounded-full bg-ink/15 transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent/40" />
-              <div className="pointer-events-none absolute start-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5 rtl:peer-checked:-translate-x-5" />
-            </div>
-          </label>
 
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" loading={isSubmitting}>

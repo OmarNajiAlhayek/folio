@@ -2220,7 +2220,6 @@
     "loadingWorks": "Loading publications…",
     "retryWorks": "Retry loading publications",
     "worksUnavailable": "Publications could not be loaded.",
-    "noEligiblePublications": "Articles you author or co-author will appear here once published.",
     "loadMoreWorks": "Load more publications",
     "reviewerSection": "Reviewer contribution",
     "showReviewer": "Show my reviewer contribution on my public profile",
