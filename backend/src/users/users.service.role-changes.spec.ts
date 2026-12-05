@@ -43,6 +43,7 @@ describe('UsersService role changes', () => {
   let enqueue: jest.Mock;
   let createIfAbsent: jest.Mock;
   let emitCreated: jest.Mock;
+  let transactionManager: { query: jest.Mock };
   let memberships: Record<string, Record<string, string[]>>;
 
   beforeEach(async () => {
@@ -78,9 +79,12 @@ describe('UsersService role changes', () => {
       .fn()
       .mockImplementation((x: unknown) => Promise.resolve(x));
 
+    transactionManager = { query: jest.fn().mockResolvedValue([]) };
     const usersRepo = {
       manager: {
         getRepository: () => ({ find: jest.fn().mockResolvedValue([]) }),
+        transaction: (fn: (em: unknown) => Promise<unknown>) =>
+          fn(transactionManager),
       },
       findOne: jest
         .fn()
@@ -250,9 +254,11 @@ describe('UsersService role changes', () => {
         ACTOR,
       );
       expect(assignRoles).toHaveBeenCalled();
-      expect(removeRoleMemberships).toHaveBeenCalledWith(TARGET, [
-        ROLE_SLUGS.EDITOR,
-      ]);
+      expect(removeRoleMemberships).toHaveBeenCalledWith(
+        TARGET,
+        [ROLE_SLUGS.EDITOR],
+        transactionManager,
+      );
       expect(revokeAllSessionsForUser).toHaveBeenCalledWith(TARGET);
     });
 
@@ -489,6 +495,7 @@ describe('UsersService role changes', () => {
         invitationRepo.manager.transaction = jest.fn(
           (fn: (em: unknown) => Promise<unknown>) =>
             fn({
+              query: jest.fn().mockResolvedValue([]),
               getRepository: (entity: unknown) => {
                 if (entity === UserRole)
                   return {

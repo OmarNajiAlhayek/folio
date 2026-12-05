@@ -29,6 +29,8 @@ export const queryKeys = {
   journalRoleHolders: (roleSlug: string) =>
     ['users', 'journal-role-holders', roleSlug] as const,
   /** Staff editing (`GET /journals/editable`); under `journals` so portal invalidation reaches it. */
+  userRoleHistory: (profileSlug: string) =>
+    ['users', 'role-history', profileSlug] as const,
   editableJournals: ['journals', 'editable'] as const,
   editorialBoard: (slug: string) =>
     ['journals', 'editable', slug, 'editorial-board'] as const,

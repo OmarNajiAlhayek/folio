@@ -1,12 +1,16 @@
 import { generateEntityId } from '@folio/shared';
 import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 import { Permission } from '../entities/permission.entity';
 import { Role } from '../entities/role.entity';
 import { RolePermission } from '../entities/role-permission.entity';
 import { UserRole } from '../entities/user-role.entity';
 import { PERMISSION_SLUGS, ROLE_SLUGS } from './permission-slugs';
+import {
+  lockRoleHistoryUsers,
+  setRoleHistoryContext,
+} from './role-history-context';
 
 /** What a user can do, flattened across every role they hold. */
 export type EffectiveAccess = {
@@ -350,8 +354,11 @@ export class RbacService implements OnModuleInit {
     }
   }
 
-  async getEffectiveForUser(userId: string): Promise<EffectiveAccess> {
-    const byUser = await this.getEffectiveForUsers([userId]);
+  async getEffectiveForUser(
+    userId: string,
+    em?: EntityManager,
+  ): Promise<EffectiveAccess> {
+    const byUser = await this.getEffectiveForUsers([userId], em);
     return byUser.get(userId) ?? { roleSlugs: [], permissionSlugs: [] };
   }
 
@@ -367,12 +374,13 @@ export class RbacService implements OnModuleInit {
    */
   async getEffectiveForUsers(
     userIds: readonly string[],
+    em?: EntityManager,
   ): Promise<Map<string, EffectiveAccess>> {
     const unique = [...new Set(userIds.filter(Boolean))];
     const byUser = new Map<string, EffectiveAccess>();
     if (unique.length === 0) return byUser;
 
-    const rows = await this.userRoleRepo.find({
+    const rows = await (em?.getRepository(UserRole) ?? this.userRoleRepo).find({
       where: { userId: In(unique) },
       relations: [
         'role',
@@ -407,13 +415,20 @@ export class RbacService implements OnModuleInit {
   async assignRoles(
     userId: string,
     roleSlugs: string[],
+    em?: EntityManager,
   ): Promise<{
     before: { roleSlugs: string[]; permissionSlugs: string[] };
     after: { roleSlugs: string[]; permissionSlugs: string[] };
   }> {
-    const before = await this.getEffectiveForUser(userId);
+    if (!em) {
+      return this.userRoleRepo.manager.transaction(async (manager) => {
+        await lockRoleHistoryUsers(manager, [userId]);
+        return this.assignRoles(userId, roleSlugs, manager);
+      });
+    }
+    const before = await this.getEffectiveForUser(userId, em);
     const unique = [...new Set(roleSlugs)];
-    const roles = await this.roleRepo.find({
+    const roles = await em.getRepository(Role).find({
       where: { slug: In(unique) },
     });
     if (roles.length !== unique.length) {
@@ -424,16 +439,35 @@ export class RbacService implements OnModuleInit {
         code: 'VALIDATION_ERROR',
       });
     }
-    // One transaction: a failure part-way must not leave the user with no roles.
-    await this.userRoleRepo.manager.transaction(async (em) => {
-      const repo = em.getRepository(UserRole);
-      await repo.delete({ userId });
-      if (roles.length > 0) {
-        await repo.save(roles.map((role) => ({ userId, roleId: role.id })));
-      }
-    });
-    const after = await this.getEffectiveForUser(userId);
+    const repo = em.getRepository(UserRole);
+    const wanted = new Set(unique);
+    const current = new Set(before.roleSlugs);
+    const dropped = before.roleSlugs.filter((slug) => !wanted.has(slug));
+    const added = roles.filter(({ slug }) => !current.has(slug));
+    if (dropped.length) {
+      await repo
+        .createQueryBuilder()
+        .delete()
+        .where('user_id = :userId', { userId })
+        .andWhere(
+          'role_id IN (SELECT id FROM roles WHERE slug IN (:...dropped))',
+          { dropped },
+        )
+        .execute();
+    }
+    if (added.length) {
+      await repo.insert(added.map(({ id }) => ({ userId, roleId: id })));
+    }
+    const after = await this.getEffectiveForUser(userId, em);
     return { before, after };
+  }
+
+  async assignSeedRoles(userId: string, roleSlugs: string[]): Promise<void> {
+    await this.userRoleRepo.manager.transaction(async (em) => {
+      await lockRoleHistoryUsers(em, [userId]);
+      await setRoleHistoryContext(em, 'seed');
+      await this.assignRoles(userId, roleSlugs, em);
+    });
   }
 
   async addAuthorRoleIfNone(userId: string): Promise<void> {
@@ -467,10 +501,13 @@ export class RbacService implements OnModuleInit {
     return rows.map((r) => r.userId);
   }
 
-  async countUsersWithRoleSlug(slug: string): Promise<number> {
-    const role = await this.roleRepo.findOne({ where: { slug } });
-    if (!role) return 0;
-    return this.userRoleRepo.count({ where: { roleId: role.id } });
+  async countUsersWithRoleSlug(
+    slug: string,
+    em?: EntityManager,
+  ): Promise<number> {
+    return (em?.getRepository(UserRole) ?? this.userRoleRepo).count({
+      where: { role: { slug } },
+    });
   }
 
   async findRoleIdsBySlugs(slugs: string[]): Promise<Map<string, string>> {

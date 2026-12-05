@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '../entities/user.entity';
 import { OAuthIdentity } from '../entities/oauth-identity.entity';
 import { RoleInvitation } from '../entities/role-invitation.entity';
+import { UserRoleHistory } from '../entities/user-role-history.entity';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { JournalsModule } from '../journals/journals.module';
 import { RbacModule } from '../rbac/rbac.module';
@@ -16,7 +17,12 @@ import { EmailVerifiedGuard } from './email-verified.guard';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, OAuthIdentity, RoleInvitation]),
+    TypeOrmModule.forFeature([
+      User,
+      OAuthIdentity,
+      RoleInvitation,
+      UserRoleHistory,
+    ]),
     JournalsModule,
     RbacModule,
     forwardRef(() => AuthModule),

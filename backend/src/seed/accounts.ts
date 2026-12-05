@@ -138,15 +138,18 @@ export async function ensureUser(
   let user = await usersService.findByEmail(def.email);
   if (!user) {
     const passwordHash = await hashPassword(def.password);
-    user = await usersService.create({
-      email: def.email,
-      passwordHash,
-      displayName: def.displayName,
-      affiliation: def.profile?.affiliation ?? null,
-      orcid: def.profile?.orcid ?? null,
-      reviewKeywords: def.profile?.reviewKeywords ?? null,
-      willingToReview: def.profile?.willingToReview ?? false,
-    });
+    user = await usersService.create(
+      {
+        email: def.email,
+        passwordHash,
+        displayName: def.displayName,
+        affiliation: def.profile?.affiliation ?? null,
+        orcid: def.profile?.orcid ?? null,
+        reviewKeywords: def.profile?.reviewKeywords ?? null,
+        willingToReview: def.profile?.willingToReview ?? false,
+      },
+      def.roleSlugs,
+    );
   } else {
     if (user.passwordHash && !isArgon2idHash(user.passwordHash)) {
       const passwordHash = await hashPassword(def.password);
@@ -169,6 +172,7 @@ export async function ensureUser(
       });
       user.displayName = def.displayName;
     }
+    await rbacService.assignSeedRoles(user.id, def.roleSlugs);
   }
   if (!user.preferredLocale) {
     await usersService.patchResearcherProfile(user.id, {
@@ -176,7 +180,6 @@ export async function ensureUser(
     });
   }
   await usersService.markEmailVerified(user.id);
-  await rbacService.assignRoles(user.id, def.roleSlugs);
   return user;
 }
 

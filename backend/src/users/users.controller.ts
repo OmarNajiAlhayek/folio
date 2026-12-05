@@ -246,4 +246,10 @@ export class UsersController {
       actor.sub,
     );
   }
+
+  @Get(':slug/role-history')
+  @Permissions(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
+  roleHistory(@Param('slug') slug: string, @Query('cursor') cursor?: string) {
+    return this.usersService.getRoleHistory(slug, cursor);
+  }
 }

@@ -39,6 +39,11 @@ import {
   RoleInvitationStatus,
 } from '../entities/role-invitation.entity';
 import { PERMISSION_SLUGS, ROLE_SLUGS } from '../rbac/permission-slugs';
+import {
+  lockRoleHistoryUsers,
+  setRoleHistoryContext,
+} from '../rbac/role-history-context';
+import { listRoleHistory } from './user-role-history';
 import { RbacService } from '../rbac/rbac.service';
 import { AuthService } from '../auth/auth.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -221,6 +226,7 @@ type RoleInvitationRecord = ReturnType<typeof invitationView>;
 
 export type AdminUserRow = {
   id: string;
+  profileSlug: string;
   email: string;
   displayName: string;
   affiliation: string | null;
@@ -289,15 +295,18 @@ export class UsersService {
     }
   }
 
-  async create(data: {
-    email: string;
-    passwordHash: string;
-    displayName: string;
-    affiliation?: string | null;
-    orcid?: string | null;
-    reviewKeywords?: string | null;
-    willingToReview?: boolean;
-  }): Promise<User> {
+  async create(
+    data: {
+      email: string;
+      passwordHash: string;
+      displayName: string;
+      affiliation?: string | null;
+      orcid?: string | null;
+      reviewKeywords?: string | null;
+      willingToReview?: boolean;
+    },
+    initialSeedRoles?: string[],
+  ): Promise<User> {
     const user = this.usersRepo.create({
       email: data.email.toLowerCase(),
       passwordHash: data.passwordHash,
@@ -308,7 +317,11 @@ export class UsersService {
       willingToReview: data.willingToReview ?? false,
     });
     const saved = await this.saveWithUniqueProfileSlug(user);
-    await this.rbacService.addAuthorRoleIfNone(saved.id);
+    if (initialSeedRoles) {
+      await this.rbacService.assignSeedRoles(saved.id, initialSeedRoles);
+    } else {
+      await this.rbacService.addAuthorRoleIfNone(saved.id);
+    }
     return saved;
   }
 
@@ -436,6 +449,7 @@ export class UsersService {
       .createQueryBuilder('u')
       .select([
         'u.id',
+        'u.profileSlug',
         'u.email',
         'u.displayName',
         'u.affiliation',
@@ -549,6 +563,7 @@ export class UsersService {
         total,
         items: users.map((u) => ({
           id: u.id,
+          profileSlug: u.profileSlug,
           email: u.email,
           displayName: u.displayName,
           affiliation: u.affiliation,
@@ -591,6 +606,7 @@ export class UsersService {
 
     const items: AdminUserRow[] = users.map((u, i) => ({
       id: u.id,
+      profileSlug: u.profileSlug,
       email: u.email,
       displayName: u.displayName,
       affiliation: u.affiliation,
@@ -876,9 +892,31 @@ export class UsersService {
   }
 
   /** HTTP callers supply the acting administrator. */
+  async getRoleHistory(profileSlug: string, cursor?: string) {
+    const user = await this.usersRepo.findOne({
+      where: { profileSlug },
+      select: { id: true },
+    });
+    if (!user) {
+      throw new NotFoundException({
+        message: 'User not found',
+        code: 'NOT_FOUND',
+      });
+    }
+    return listRoleHistory(this.usersRepo.manager, user.id, cursor);
+  }
+
   async setRolesForUser(
     targetUserId: string,
     roleSlugs: string[],
+    actorUserId?: string,
+  ): Promise<PublicUserProfile> {
+    return this.applyRoleChange(targetUserId, () => roleSlugs, actorUserId);
+  }
+
+  private async applyRoleChange(
+    targetUserId: string,
+    chooseRoles: (current: readonly string[]) => string[],
     actorUserId?: string,
   ): Promise<PublicUserProfile> {
     assertOtherAdministrativeTarget(targetUserId, actorUserId);
@@ -889,92 +927,111 @@ export class UsersService {
         code: 'NOT_FOUND',
       });
     }
-    const unique = [...new Set(roleSlugs)];
-    const before = await this.rbacService.getEffectiveForUser(targetUserId);
+    const { rolesBefore, rolesAfter, removedScoped } =
+      await this.usersRepo.manager.transaction(async (em) => {
+        await lockRoleHistoryUsers(em, [targetUserId]);
+        const before = await this.rbacService.getEffectiveForUser(
+          targetUserId,
+          em,
+        );
+        const unique = [...new Set(chooseRoles(before.roleSlugs))];
 
-    if (
-      unique.includes(ROLE_SLUGS.SYSTEM_MANAGER) !==
-      before.roleSlugs.includes(ROLE_SLUGS.SYSTEM_MANAGER)
-    ) {
-      throw new ForbiddenException({
-        message: 'Platform administrators require independent provisioning',
-        code: 'FORBIDDEN',
-      });
-    }
-    const added = unique.filter((slug) => !before.roleSlugs.includes(slug));
-    const removedScoped = before.roleSlugs.filter(
-      (slug) => !unique.includes(slug) && JOURNAL_SCOPED_ROLES.includes(slug),
-    );
-    const hadEditor = before.roleSlugs.includes(ROLE_SLUGS.EDITOR);
-    const willHaveEditor = unique.includes(ROLE_SLUGS.EDITOR);
-    if (!hadEditor && willHaveEditor) {
-      throw new BadRequestException({
-        message:
-          'Adding the editor role requires an invitation. Use POST /users/:id/role-invitations with {"roleSlug":"editor"}; the user accepts in the app.',
-        code: 'VALIDATION_ERROR',
-      });
-    }
-    if (hadEditor && !willHaveEditor) {
-      const n = await this.rbacService.countUsersWithRoleSlug(
-        ROLE_SLUGS.EDITOR,
-      );
-      if (n <= 1) {
-        throw new BadRequestException({
-          message: 'Cannot remove the last editor',
-          code: 'VALIDATION_ERROR',
-        });
-      }
-    }
+        if (
+          unique.includes(ROLE_SLUGS.SYSTEM_MANAGER) !==
+          before.roleSlugs.includes(ROLE_SLUGS.SYSTEM_MANAGER)
+        ) {
+          throw new ForbiddenException({
+            message: 'Platform administrators require independent provisioning',
+            code: 'FORBIDDEN',
+          });
+        }
+        const added = unique.filter((slug) => !before.roleSlugs.includes(slug));
+        const removedScoped = before.roleSlugs.filter(
+          (slug) =>
+            !unique.includes(slug) && JOURNAL_SCOPED_ROLES.includes(slug),
+        );
+        const hadEditor = before.roleSlugs.includes(ROLE_SLUGS.EDITOR);
+        const willHaveEditor = unique.includes(ROLE_SLUGS.EDITOR);
+        if (!hadEditor && willHaveEditor) {
+          throw new BadRequestException({
+            message:
+              'Adding the editor role requires an invitation. Use POST /users/:id/role-invitations with {"roleSlug":"editor"}; the user accepts in the app.',
+            code: 'VALIDATION_ERROR',
+          });
+        }
+        if (hadEditor && !willHaveEditor) {
+          const n = await this.rbacService.countUsersWithRoleSlug(
+            ROLE_SLUGS.EDITOR,
+            em,
+          );
+          if (n <= 1) {
+            throw new BadRequestException({
+              message: 'Cannot remove the last editor',
+              code: 'VALIDATION_ERROR',
+            });
+          }
+        }
 
-    const hadJournalManager = before.roleSlugs.includes(
-      ROLE_SLUGS.JOURNAL_MANAGER,
-    );
-    const willHaveJournalManager = unique.includes(ROLE_SLUGS.JOURNAL_MANAGER);
-    if (!hadJournalManager && willHaveJournalManager) {
-      throw new BadRequestException({
-        message:
-          'Adding the journal_manager role requires an invitation. Use POST /users/:id/role-invitations with {"roleSlug":"journal_manager"}; the user accepts in the app.',
-        code: 'VALIDATION_ERROR',
-      });
-    }
-    if (hadJournalManager && !willHaveJournalManager) {
-      throw new ForbiddenException({
-        message:
-          'Appoint a replacement on the journal before ending a manager appointment',
-        code: 'JOURNAL_MANAGER_HANDOVER_REQUIRED',
-      });
-    }
-    // Anything else that is not a plain direct role (today: section_editor)
-    // is invitation-only too, so it cannot be granted without the user's say.
-    const needsInvite = added.find((slug) => !DIRECT_ROLES.has(slug));
-    if (needsInvite) {
-      throw new BadRequestException({
-        message: `Adding the ${needsInvite} role requires an invitation. Use POST /users/:id/role-invitations with {"roleSlug":"${needsInvite}"}; the user accepts in the app.`,
-        code: 'VALIDATION_ERROR',
-      });
-    }
-    if (
-      actorUserId &&
-      removedScoped.length > 0 &&
-      !(
-        await this.rbacService.getEffectiveForUser(actorUserId)
-      ).permissionSlugs.includes(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
-    ) {
-      await this.assertRemovalWithinActorJournals(
-        actorUserId,
-        targetUserId,
-        removedScoped,
-      );
-    }
+        const hadJournalManager = before.roleSlugs.includes(
+          ROLE_SLUGS.JOURNAL_MANAGER,
+        );
+        const willHaveJournalManager = unique.includes(
+          ROLE_SLUGS.JOURNAL_MANAGER,
+        );
+        if (!hadJournalManager && willHaveJournalManager) {
+          throw new BadRequestException({
+            message:
+              'Adding the journal_manager role requires an invitation. Use POST /users/:id/role-invitations with {"roleSlug":"journal_manager"}; the user accepts in the app.',
+            code: 'VALIDATION_ERROR',
+          });
+        }
+        if (hadJournalManager && !willHaveJournalManager) {
+          throw new ForbiddenException({
+            message:
+              'Appoint a replacement on the journal before ending a manager appointment',
+            code: 'JOURNAL_MANAGER_HANDOVER_REQUIRED',
+          });
+        }
+        // Anything else that is not a plain direct role (today: section_editor)
+        // is invitation-only too, so it cannot be granted without the user's say.
+        const needsInvite = added.find((slug) => !DIRECT_ROLES.has(slug));
+        if (needsInvite) {
+          throw new BadRequestException({
+            message: `Adding the ${needsInvite} role requires an invitation. Use POST /users/:id/role-invitations with {"roleSlug":"${needsInvite}"}; the user accepts in the app.`,
+            code: 'VALIDATION_ERROR',
+          });
+        }
+        if (
+          actorUserId &&
+          removedScoped.length > 0 &&
+          !(
+            await this.rbacService.getEffectiveForUser(actorUserId, em)
+          ).permissionSlugs.includes(PERMISSION_SLUGS.USERS_MANAGE_ROLES)
+        ) {
+          await this.assertRemovalWithinActorJournals(
+            actorUserId,
+            targetUserId,
+            removedScoped,
+            em,
+          );
+        }
 
-    const { before: rolesBefore, after: rolesAfter } =
-      await this.rbacService.assignRoles(targetUserId, unique);
-    // A role that is gone takes its journal scope with it; otherwise the old
-    // scope would reappear if the role were granted again.
-    await this.journalMemberships.removeRoleMemberships(
-      targetUserId,
-      removedScoped,
-    );
+        await setRoleHistoryContext(
+          em,
+          actorUserId ? 'admin' : 'system',
+          actorUserId,
+        );
+        const { before: rolesBefore, after: rolesAfter } =
+          await this.rbacService.assignRoles(targetUserId, unique, em);
+        // A role that is gone takes its journal scope with it; otherwise the old
+        // scope would reappear if the role were granted again.
+        await this.journalMemberships.removeRoleMemberships(
+          targetUserId,
+          removedScoped,
+          em,
+        );
+        return { rolesBefore, rolesAfter, removedScoped };
+      });
     // They no longer serve these journals: stop routing and mailing their
     // papers to them, and hand any paper left without an assignee onward.
     const lostEditorialSeat = removedScoped.some((slug) =>
@@ -1085,17 +1142,20 @@ export class UsersService {
     actorUserId: string,
     targetUserId: string,
     roleSlugs: string[],
+    em: EntityManager,
   ): Promise<void> {
     const actorIds = new Set(
       await this.journalMemberships.listJournalIdsForUser(
         actorUserId,
         ROLE_SLUGS.JOURNAL_MANAGER,
+        em,
       ),
     );
     for (const roleSlug of roleSlugs) {
       const targetIds = await this.journalMemberships.listJournalIdsForUser(
         targetUserId,
         roleSlug,
+        em,
       );
       if (targetIds.some((id) => !actorIds.has(id))) {
         throw new ForbiddenException({
@@ -1135,19 +1195,17 @@ export class UsersService {
         code: 'VALIDATION_ERROR',
       });
     }
-    const target = await this.findById(targetUserId);
-    if (!target) {
-      throw new NotFoundException({
-        message: 'User not found',
-        code: 'NOT_FOUND',
-      });
-    }
-    const current = await this.rbacService.getEffectiveForUser(targetUserId);
-    const next = new Set(current.roleSlugs);
-    for (const slug of removeSet) next.delete(slug);
-    for (const slug of addSet) next.add(slug);
-    next.add(ROLE_SLUGS.AUTHOR);
-    return this.setRolesForUser(targetUserId, [...next], actorUserId);
+    return this.applyRoleChange(
+      targetUserId,
+      (current) => {
+        const next = new Set(current);
+        for (const slug of removeSet) next.delete(slug);
+        for (const slug of addSet) next.add(slug);
+        next.add(ROLE_SLUGS.AUTHOR);
+        return [...next];
+      },
+      actorUserId,
+    );
   }
 
   async createRoleInvitation(
@@ -1493,6 +1551,8 @@ export class UsersService {
           const role = await em
             .getRepository(Role)
             .findOneByOrFail({ slug: inv.roleSlug });
+          await lockRoleHistoryUsers(em, [inviteeUserId]);
+          await setRoleHistoryContext(em, 'invitation', inviteeUserId);
           await grants.upsert({ userId: inviteeUserId, roleId: role.id }, [
             'userId',
             'roleId',
@@ -1720,6 +1780,17 @@ export class UsersService {
           : [];
         if (selected.length !== requested.length)
           throw new BadRequestException('Unknown journal');
+        const currentHolders = selected.length
+          ? await memberships.findBy({
+              roleSlug,
+              journalId: In(selected.map(({ id }) => id)),
+            })
+          : [];
+        await lockRoleHistoryUsers(em, [
+          userId,
+          ...currentHolders.map((seat) => seat.userId),
+        ]);
+        await setRoleHistoryContext(em, 'admin', actorUserId);
         const existing = await memberships.findBy({ userId, roleSlug });
         if (
           existing.some(
@@ -1895,6 +1966,7 @@ export class UsersService {
           journals,
           onlyRemove,
           onRemove,
+          actorUserId,
         )
       : await this.journalMemberships.setJournalSlugsWithinActor(
           actorUserId,

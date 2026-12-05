@@ -28,6 +28,7 @@ export type JournalInvitationRecord = AdminUserPendingInvitation & {
 
 export type AdminUserRow = {
   id: string;
+  profileSlug: string;
   email: string;
   displayName: string;
   affiliation: string | null;
@@ -39,6 +40,27 @@ export type AdminUserRow = {
   }[];
   pendingRoleInvitations: AdminUserPendingInvitation[];
   invitationHistory?: JournalInvitationRecord[];
+};
+
+export type UserRoleHistoryEvent = {
+  id: string;
+  occurredAt: string;
+  action:
+    | 'role_granted'
+    | 'role_revoked'
+    | 'journal_assigned'
+    | 'journal_unassigned';
+  roleSlug: string;
+  actorId: string | null;
+  actorName: string | null;
+  source: 'system' | 'admin' | 'invitation' | 'seed';
+  journalId: string | null;
+  journalSlug: string | null;
+};
+
+export type UserRoleHistoryPage = {
+  items: UserRoleHistoryEvent[];
+  nextCursor: string | null;
 };
 
 export type AdminUserListResult = {

@@ -1634,6 +1634,25 @@
     "rolesSaved": "تم تحديث الأدوار",
     "inviteSent": "تم إرسال الدعوة",
     "saving": "جاري الحفظ…",
+    "roleHistory": "سجل الأدوار",
+    "roleHistoryEmpty": "لم تُسجّل أي تغييرات في الأدوار أو التعيينات في المجلات لهذا المستخدم.",
+    "roleHistoryError": "تعذّر تحميل سجل الأدوار.",
+    "roleHistoryLoadMore": "تحميل المزيد",
+    "roleHistoryClose": "إغلاق",
+    "roleHistoryUnavailableJournal": "المجلة غير متاحة",
+    "roleHistoryAcceptedBy": "قبل الدعوة {name}",
+    "roleHistoryAction": {
+      "role_granted": "مُنح دور {role}",
+      "role_revoked": "أُلغي دور {role}",
+      "journal_assigned": "تعيين في المجلة بدور {role}",
+      "journal_unassigned": "انتهاء التعيين في المجلة بدور {role}"
+    },
+    "roleHistorySource": {
+      "admin": "مسؤول النظام",
+      "invitation": "قبول الدعوة",
+      "system": "النظام",
+      "seed": "بيانات التطوير"
+    },
     "inviting": "جاري الإرسال…",
     "roleAuthor": "مؤلف",
     "roleEditor": "رئيس التحرير",

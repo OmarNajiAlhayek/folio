@@ -32,6 +32,7 @@ import { Role } from '../entities/role.entity';
 import { SubmissionFile } from '../entities/submission-file.entity';
 import { Submission } from '../entities/submission.entity';
 import { UserRole } from '../entities/user-role.entity';
+import { UserRoleHistory } from '../entities/user-role-history.entity';
 import { User } from '../entities/user.entity';
 
 loadEnv({ path: join(__dirname, '..', '..', '.env') });
@@ -52,6 +53,7 @@ export const dataSourceOptions: DataSourceOptions = {
     Role,
     Permission,
     UserRole,
+    UserRoleHistory,
     RolePermission,
     Submission,
     SubmissionFile,

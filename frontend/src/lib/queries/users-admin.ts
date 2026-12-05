@@ -1,12 +1,28 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiJson } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import type {
   AdminUserListResult,
   JournalInvitationRole,
+  UserRoleHistoryPage,
 } from '@/lib/users-admin';
+
+export function useUserRoleHistory(profileSlug: string) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.userRoleHistory(profileSlug),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const path = `/users/${encodeURIComponent(profileSlug)}/role-history`;
+      const query = pageParam
+        ? `?${new URLSearchParams({ cursor: pageParam })}`
+        : '';
+      return apiJson<UserRoleHistoryPage>(`${path}${query}`, { signal });
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  });
+}
 
 export type JournalRoleHolder = {
   journalSlug: string;

@@ -17,6 +17,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiErrorState } from '@/components/api-error-state';
 import { InvitationHistory } from '@/components/invitation-history';
+import { UserRoleHistory } from '@/components/user-role-history';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -231,6 +232,8 @@ export default function JournalManagerUsersPage() {
   const [error, setError] = useState<string | null>(null);
   const [errorCause, setErrorCause] = useState<unknown>(null);
   const [rowBusy, setRowBusy] = useState<string | null>(null);
+  const [historyUser, setHistoryUser] = useState<AdminUserRow | null>(null);
+  const historyTrigger = useRef<HTMLButtonElement | null>(null);
   const [confirmRemoval, setConfirmRemoval] = useState<{
     row: AdminUserRow;
     roleSlug: string;
@@ -838,7 +841,22 @@ export default function JournalManagerUsersPage() {
                         <p className="font-serif text-base font-semibold leading-tight text-ink">
                           {row.displayName}
                         </p>
-                        {busy ? <Spinner size="sm" /> : null}
+                        <div className="flex items-center gap-2">
+                          {busy ? <Spinner size="sm" /> : null}
+                          {platform && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              aria-haspopup="dialog"
+                              onClick={(event) => {
+                                historyTrigger.current = event.currentTarget;
+                                setHistoryUser(row);
+                              }}
+                            >
+                              {t('roleHistory')}
+                            </Button>
+                          )}
+                        </div>
                       </div>
 
                       <p className="mt-1 flex items-center gap-1.5 text-xs text-ink/55">
@@ -1133,6 +1151,36 @@ export default function JournalManagerUsersPage() {
           ) : null}
         </>
       )}
+
+      <Dialog
+        open={Boolean(platform && historyUser)}
+        onOpenChange={(open) => {
+          if (!open) setHistoryUser(null);
+        }}
+      >
+        <DialogContent
+          className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            historyTrigger.current?.focus();
+          }}
+        >
+          {platform && historyUser && (
+            <UserRoleHistory
+              profileSlug={historyUser.profileSlug}
+              displayName={historyUser.displayName}
+              roleName={roleName}
+              journalName={(slug) => {
+                const journal = journalBySlug.get(slug);
+                return (
+                  (locale === 'ar' ? journal?.titleAr : journal?.titleEn) ||
+                  slug
+                );
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={confirmRemoval !== null}

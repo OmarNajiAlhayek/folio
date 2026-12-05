@@ -235,6 +235,7 @@ export class JournalSectionsService {
             )),
           );
         },
+        user.sub,
       );
       this.staffRelease.emitPendingNotifications(pending);
     }

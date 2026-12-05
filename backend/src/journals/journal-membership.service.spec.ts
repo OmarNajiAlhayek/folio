@@ -20,6 +20,7 @@ describe('JournalMembershipService', () => {
   let service: JournalMembershipService;
   let membershipsRepo: {
     find: jest.Mock;
+    findBy: jest.Mock;
     findOne: jest.Mock;
     delete: jest.Mock;
     remove: jest.Mock;
@@ -34,6 +35,7 @@ describe('JournalMembershipService', () => {
   beforeEach(async () => {
     membershipsRepo = {
       find: jest.fn().mockResolvedValue([]),
+      findBy: jest.fn().mockResolvedValue([]),
       findOne: jest.fn().mockResolvedValue(null),
       delete: jest.fn().mockResolvedValue({ affected: 0 }),
       remove: jest.fn().mockResolvedValue(undefined),
@@ -44,8 +46,9 @@ describe('JournalMembershipService', () => {
           (
             fn: (em: {
               getRepository: () => typeof membershipsRepo;
+              query: jest.Mock;
             }) => unknown,
-          ) => fn({ getRepository: () => membershipsRepo }),
+          ) => fn({ getRepository: () => membershipsRepo, query: jest.fn() }),
         ),
       },
     };
@@ -156,10 +159,7 @@ describe('JournalMembershipService', () => {
       ['engj'],
     );
 
-    expect(membershipsRepo.delete).toHaveBeenCalledWith({
-      userId: 'se-1',
-      roleSlug: ROLE_SLUGS.SECTION_EDITOR,
-    });
+    expect(membershipsRepo.remove).not.toHaveBeenCalled();
     expect(membershipsRepo.save).toHaveBeenCalledWith([
       {
         userId: 'se-1',
@@ -184,6 +184,8 @@ describe('JournalMembershipService', () => {
   });
 
   it('clears the scope when given no slugs', async () => {
+    const seat = { userId: 'se-1', journalId: 'journal-engj' };
+    membershipsRepo.findBy.mockResolvedValue([seat]);
     const stored = await service.setJournalSlugsForUser(
       'se-1',
       ROLE_SLUGS.SECTION_EDITOR,
@@ -191,12 +193,12 @@ describe('JournalMembershipService', () => {
     );
 
     expect(stored).toEqual([]);
-    expect(membershipsRepo.delete).toHaveBeenCalled();
+    expect(membershipsRepo.remove).toHaveBeenCalledWith([seat]);
     expect(membershipsRepo.save).not.toHaveBeenCalled();
   });
 
   it('keeps a journal the same person already holds', async () => {
-    membershipsRepo.find.mockResolvedValue([
+    membershipsRepo.findBy.mockResolvedValue([
       {
         userId: 'se-1',
         journalId: 'journal-engj',
@@ -211,7 +213,8 @@ describe('JournalMembershipService', () => {
     );
 
     expect(stored).toEqual(['engj']);
-    expect(membershipsRepo.delete).toHaveBeenCalled();
+    expect(membershipsRepo.remove).not.toHaveBeenCalled();
+    expect(membershipsRepo.save).not.toHaveBeenCalled();
   });
 
   it('refuses a journal another person already holds', async () => {

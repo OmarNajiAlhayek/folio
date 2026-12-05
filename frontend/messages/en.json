@@ -1634,6 +1634,25 @@
     "rolesSaved": "Roles updated",
     "inviteSent": "Invitation sent",
     "saving": "Saving…",
+    "roleHistory": "Role history",
+    "roleHistoryEmpty": "No role or journal changes have been recorded for this user.",
+    "roleHistoryError": "Could not load role history.",
+    "roleHistoryLoadMore": "Load more",
+    "roleHistoryClose": "Close",
+    "roleHistoryUnavailableJournal": "Journal unavailable",
+    "roleHistoryAcceptedBy": "Invitation accepted by {name}",
+    "roleHistoryAction": {
+      "role_granted": "{role} granted",
+      "role_revoked": "{role} revoked",
+      "journal_assigned": "{role} appointed to journal",
+      "journal_unassigned": "{role} appointment ended"
+    },
+    "roleHistorySource": {
+      "admin": "Administrator",
+      "invitation": "Invitation accepted",
+      "system": "System",
+      "seed": "Development seed"
+    },
     "inviting": "Sending…",
     "roleAuthor": "Author",
     "roleEditor": "Editor-in-chief",

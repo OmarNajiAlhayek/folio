@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { In } from 'typeorm';
+import { EntityManager, In } from 'typeorm';
 import { RbacService } from './rbac.service';
 import { Permission } from '../entities/permission.entity';
 import { Role } from '../entities/role.entity';
@@ -262,7 +262,14 @@ describe('RbacService', () => {
       { id: 'role-author', slug: ROLE_SLUGS.AUTHOR },
     ]);
 
-    const err = service.assignRoles('user-1', [ROLE_SLUGS.AUTHOR, 'bogus']);
+    const manager = {
+      getRepository: () => roleRepo,
+    } as unknown as EntityManager;
+    const err = service.assignRoles(
+      'user-1',
+      [ROLE_SLUGS.AUTHOR, 'bogus'],
+      manager,
+    );
     await expect(err).rejects.toBeInstanceOf(BadRequestException);
     await expect(err).rejects.toMatchObject({
       response: {

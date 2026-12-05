@@ -1,4 +1,4 @@
-import { DataSource, In, Like, Not, type Repository } from 'typeorm';
+import { DataSource, Like, Not, type Repository } from 'typeorm';
 import { JournalMembership } from '../entities/journal-membership.entity';
 import { JournalSection } from '../entities/journal-section.entity';
 import { SectionEditorAssignment } from '../entities/section-editor-assignment.entity';
@@ -7,7 +7,7 @@ import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import type { User } from '../entities/user.entity';
 import {
-  ensureStaffMemberships,
+  replaceSeedJournalMemberships,
   type SeededPress,
 } from '../journals/seed-journals';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
@@ -27,11 +27,6 @@ export async function seedReviewerMemberships(
   press: SeededPress,
   reviewers: User[],
 ): Promise<void> {
-  const repo = dataSource.getRepository(JournalMembership);
-  await repo.delete({
-    userId: In(reviewers.map((user) => user.id)),
-    roleSlug: ROLE_SLUGS.REVIEWER,
-  });
   const [reviewer, reviewer2] = reviewers;
   const econj = press.journalsBySlug.get('econj');
   const lawj = press.journalsBySlug.get('lawj');
@@ -41,30 +36,22 @@ export async function seedReviewerMemberships(
       'Seed: reviewer memberships need econj, lawj, and two reviewers',
     );
   }
-  await ensureStaffMemberships(
-    dataSource,
-    [econj],
-    [{ userId: reviewer.id, roleSlug: ROLE_SLUGS.REVIEWER }],
-  );
-  await ensureStaffMemberships(
-    dataSource,
-    [lawj, eduj],
-    [{ userId: reviewer2.id, roleSlug: ROLE_SLUGS.REVIEWER }],
-  );
-  for (const [slug, journal] of press.journalsBySlug.entries()) {
-    const perJournalReviewers = reviewers.filter((u) =>
-      u.email.endsWith(`.${slug}@folio.dev`),
-    );
-    if (perJournalReviewers.length > 0) {
-      await ensureStaffMemberships(
-        dataSource,
-        [journal],
-        perJournalReviewers.map((u) => ({
-          userId: u.id,
-          roleSlug: ROLE_SLUGS.REVIEWER,
-        })),
-      );
+  const desired = new Map([
+    [reviewer.id, [econj.id]],
+    [reviewer2.id, [lawj.id, eduj.id]],
+  ]);
+  for (const user of reviewers) {
+    const journalIds = desired.get(user.id) ?? [];
+    for (const [slug, journal] of press.journalsBySlug) {
+      if (user.email.endsWith(`.${slug}@folio.dev`))
+        journalIds.push(journal.id);
     }
+    await replaceSeedJournalMemberships(
+      dataSource,
+      user.id,
+      ROLE_SLUGS.REVIEWER,
+      journalIds,
+    );
   }
 }
 

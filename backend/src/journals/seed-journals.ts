@@ -3,6 +3,10 @@ import { Journal } from '../entities/journal.entity';
 import { JournalIssue } from '../entities/journal-issue.entity';
 import { JournalIssueStatus } from '../entities/journal-issue-status.enum';
 import { JournalMembership } from '../entities/journal-membership.entity';
+import {
+  lockRoleHistoryUsers,
+  setRoleHistoryContext,
+} from '../rbac/role-history-context';
 import { Submission } from '../entities/submission.entity';
 import { SubmissionStatus } from '../entities/submission-status.enum';
 import {
@@ -133,23 +137,36 @@ export async function ensureExclusiveJournalMembership(
   userId: string,
   roleSlug: string,
 ): Promise<boolean> {
-  const repo = dataSource.getRepository(JournalMembership);
-  const rows = await repo.find({ where: { userId, roleSlug } });
-  const extras = rows.filter((row) => row.journalId !== journal.id);
-  if (extras.length > 0) {
-    await repo.remove(extras);
-  }
-  if (rows.some((row) => row.journalId === journal.id)) {
-    return false;
-  }
-  await repo.save(
-    repo.create({
-      journalId: journal.id,
-      userId,
-      roleSlug,
-    }),
+  return (
+    (await replaceSeedJournalMemberships(dataSource, userId, roleSlug, [
+      journal.id,
+    ])) > 0
   );
-  return true;
+}
+
+export async function replaceSeedJournalMemberships(
+  dataSource: DataSource,
+  userId: string,
+  roleSlug: string,
+  journalIds: string[],
+): Promise<number> {
+  return dataSource.transaction(async (em) => {
+    await lockRoleHistoryUsers(em, [userId]);
+    await setRoleHistoryContext(em, 'seed');
+    const repo = em.getRepository(JournalMembership);
+    const rows = await repo.findBy({ userId, roleSlug });
+    const wanted = new Set(journalIds);
+    const current = new Set(rows.map(({ journalId }) => journalId));
+    const extras = rows.filter(({ journalId }) => !wanted.has(journalId));
+    const added = [...wanted].filter((id) => !current.has(id));
+    if (extras.length) await repo.remove(extras);
+    if (added.length) {
+      await repo.insert(
+        added.map((journalId) => ({ journalId, userId, roleSlug })),
+      );
+    }
+    return added.length;
+  });
 }
 
 export async function ensureStaffMemberships(
@@ -157,29 +174,29 @@ export async function ensureStaffMemberships(
   journals: Iterable<Journal>,
   staff: ReadonlyArray<{ userId: string; roleSlug: string }>,
 ): Promise<number> {
-  const repo = dataSource.getRepository(JournalMembership);
-  let created = 0;
-  for (const journal of journals) {
-    for (const member of staff) {
-      const existing = await repo.findOne({
-        where: {
+  if (!staff.length) return 0;
+  return dataSource.transaction(async (em) => {
+    await lockRoleHistoryUsers(
+      em,
+      staff.map(({ userId }) => userId),
+    );
+    await setRoleHistoryContext(em, 'seed');
+    const repo = em.getRepository(JournalMembership);
+    let created = 0;
+    for (const journal of journals) {
+      for (const member of staff) {
+        const seat = {
           journalId: journal.id,
           userId: member.userId,
           roleSlug: member.roleSlug,
-        },
-      });
-      if (existing) continue;
-      await repo.save(
-        repo.create({
-          journalId: journal.id,
-          userId: member.userId,
-          roleSlug: member.roleSlug,
-        }),
-      );
-      created += 1;
+        };
+        if (await repo.existsBy(seat)) continue;
+        await repo.insert(seat);
+        created += 1;
+      }
     }
-  }
-  return created;
+    return created;
+  });
 }
 
 /**

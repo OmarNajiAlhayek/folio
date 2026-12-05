@@ -8,6 +8,11 @@ import { EntityManager, In, QueryFailedError, Repository } from 'typeorm';
 import { Journal } from '../entities/journal.entity';
 import { JournalMembership } from '../entities/journal-membership.entity';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
+import {
+  lockRoleHistoryUsers,
+  setRoleHistoryContext,
+} from '../rbac/role-history-context';
+import { UserRole } from '../entities/user-role.entity';
 
 /** One person per journal. Section editor, reviewer, and copyeditor are not in this set. */
 const ONE_PER_JOURNAL_ROLES = new Set<string>([
@@ -58,8 +63,11 @@ export class JournalMembershipService {
   async listJournalIdsForUser(
     userId: string,
     roleSlug: string,
+    em?: EntityManager,
   ): Promise<string[]> {
-    const rows = await this.membershipsRepo.find({
+    const rows = await (
+      em?.getRepository(JournalMembership) ?? this.membershipsRepo
+    ).find({
       where: { userId, roleSlug },
       select: ['journalId'],
     });
@@ -74,9 +82,12 @@ export class JournalMembershipService {
   async removeRoleMemberships(
     userId: string,
     roleSlugs: string[],
+    em?: EntityManager,
   ): Promise<void> {
     if (roleSlugs.length === 0) return;
-    await this.membershipsRepo.delete({ userId, roleSlug: In(roleSlugs) });
+    await (em?.getRepository(JournalMembership) ?? this.membershipsRepo).delete(
+      { userId, roleSlug: In(roleSlugs) },
+    );
   }
 
   /** Users holding `roleSlug` in this journal. */
@@ -211,6 +222,7 @@ export class JournalMembershipService {
     slugs: string[],
     onlyRemove = false,
     onRemove?: (em: EntityManager, journalIds: string[]) => Promise<void>,
+    actorUserId?: string,
   ): Promise<string[]> {
     const journalIdBySlug = await this.journalIdBySlug();
     const wanted = new Map<string, string>();
@@ -220,6 +232,8 @@ export class JournalMembershipService {
     }
 
     await this.membershipsRepo.manager.transaction(async (em) => {
+      await lockRoleHistoryUsers(em, [userId]);
+      if (actorUserId) await setRoleHistoryContext(em, 'admin', actorUserId);
       const repo = em.getRepository(JournalMembership);
       if (onlyRemove) {
         const current = await repo.find({
@@ -254,11 +268,16 @@ export class JournalMembershipService {
         }
       }
 
-      await repo.delete({ userId, roleSlug });
-      if (wanted.size > 0) {
+      if (actorUserId) await this.assertRoleHeld(em, userId, roleSlug);
+      const current = await repo.findBy({ userId, roleSlug });
+      const currentIds = new Set(current.map(({ journalId }) => journalId));
+      const dropped = current.filter(({ journalId }) => !wanted.has(journalId));
+      const added = [...wanted.keys()].filter((id) => !currentIds.has(id));
+      if (dropped.length) await repo.remove(dropped);
+      if (added.length) {
         try {
           await repo.save(
-            [...wanted.keys()].map((journalId) =>
+            added.map((journalId) =>
               repo.create({ userId, journalId, roleSlug }),
             ),
           );
@@ -318,6 +337,8 @@ export class JournalMembershipService {
     }
 
     await this.membershipsRepo.manager.transaction(async (em) => {
+      await lockRoleHistoryUsers(em, [userId]);
+      await setRoleHistoryContext(em, 'admin', actorUserId);
       const repo = em.getRepository(JournalMembership);
       if (onlyRemove) {
         const current = await repo.find({
@@ -355,13 +376,18 @@ export class JournalMembershipService {
         }
       }
 
+      await this.assertRoleHeld(em, userId, roleSlug);
       const mine = await repo.find({ where: { userId, roleSlug } });
-      const drop = mine.filter((row) => actorIds.has(row.journalId));
+      const currentIds = new Set(mine.map(({ journalId }) => journalId));
+      const drop = mine.filter(
+        ({ journalId }) => actorIds.has(journalId) && !wantedIds.has(journalId),
+      );
+      const added = [...wantedIds].filter((id) => !currentIds.has(id));
       if (drop.length > 0) await repo.remove(drop);
-      if (wantedIds.size > 0) {
+      if (added.length > 0) {
         try {
           await repo.save(
-            [...wantedIds].map((journalId) =>
+            added.map((journalId) =>
               repo.create({ userId, journalId, roleSlug }),
             ),
           );
@@ -376,6 +402,22 @@ export class JournalMembershipService {
       }
     });
     return this.journalSlugsForUser(userId, roleSlug);
+  }
+
+  private async assertRoleHeld(
+    em: EntityManager,
+    userId: string,
+    roleSlug: string,
+  ) {
+    if (
+      !(await em
+        .getRepository(UserRole)
+        .existsBy({ userId, role: { slug: roleSlug } }))
+    ) {
+      throw new ConflictException(
+        'The user must hold the role before receiving a journal appointment',
+      );
+    }
   }
 
   private async slugByJournalId(): Promise<Map<string, string>> {

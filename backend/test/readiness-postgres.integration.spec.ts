@@ -41,6 +41,7 @@ import { JournalMembership } from '../src/entities/journal-membership.entity';
 import { JournalSection } from '../src/entities/journal-section.entity';
 import { Journal } from '../src/entities/journal.entity';
 import { RoleInvitation } from '../src/entities/role-invitation.entity';
+import { UserRoleHistory } from '../src/entities/user-role-history.entity';
 import { SectionEditorAssignment } from '../src/entities/section-editor-assignment.entity';
 import { SubmissionFileStage } from '../src/entities/submission-file-stage.enum';
 import { SubmissionFile } from '../src/entities/submission-file.entity';
@@ -69,6 +70,11 @@ type ApprovalRow = {
   file_id: string;
   approved_by: string;
   sha256: string;
+};
+
+type RoleHistoryPage = {
+  items: { id: string }[];
+  nextCursor: string | null;
 };
 
 (ENABLED ? describe : describe.skip)(
@@ -168,7 +174,7 @@ type ApprovalRow = {
     async function createUserWithRoles(
       label: string,
       roleSlugs: string[],
-    ): Promise<{ id: string; email: string }> {
+    ): Promise<{ id: string; email: string; profileSlug: string }> {
       const passwordHash = await hashPassword('RegTestPass1!');
       const user = await usersService.create({
         email: `pg-${label}-${suffix}-${randomUUID().slice(0, 6)}@test.local`,
@@ -177,8 +183,130 @@ type ApprovalRow = {
         willingToReview: false,
       });
       await rbacService.assignRoles(user.id, roleSlugs);
-      return { id: user.id, email: user.email };
+      return { id: user.id, email: user.email, profileSlug: user.profileSlug };
     }
+
+    it('serves committed role and appointment history by profile slug to system managers', async () => {
+      const sys = await createUserWithRoles('history-sys', [
+        ROLE_SLUGS.SYSTEM_MANAGER,
+      ]);
+      const manager = await createUserWithRoles('history-manager', [
+        ROLE_SLUGS.JOURNAL_MANAGER,
+      ]);
+      const target = await createUserWithRoles('history-target', [
+        ROLE_SLUGS.AUTHOR,
+      ]);
+      const path = `/api/v1/users/${encodeURIComponent(target.profileSlug)}/role-history`;
+      const browser = request.agent(app.getHttpServer());
+      await browser
+        .post('/api/v1/auth/login')
+        .send({ email: sys.email, password: 'RegTestPass1!' })
+        .expect(200);
+      for (const viewer of [manager, target]) {
+        const restricted = request.agent(app.getHttpServer());
+        await restricted
+          .post('/api/v1/auth/login')
+          .send({ email: viewer.email, password: 'RegTestPass1!' })
+          .expect(200);
+        await restricted.get(path).expect(403);
+      }
+      await browser.get(`/api/v1/users/${target.id}/role-history`).expect(404);
+      await browser.get(path).query({ cursor: 'invalid' }).expect(400);
+
+      const journal = await journalsRepo.save(
+        journalsRepo.create({
+          slug: `history-${suffix}`,
+          titleEn: 'History test',
+          titleAr: 'History test',
+          isActive: true,
+        }),
+      );
+      await Promise.all([
+        usersService.changeRolesForUser(
+          target.id,
+          { add: [ROLE_SLUGS.REVIEWER] },
+          sys.id,
+        ),
+        usersService.changeRolesForUser(
+          target.id,
+          { add: [ROLE_SLUGS.COPYEDITOR] },
+          sys.id,
+        ),
+      ]);
+      await usersService.setReviewerJournals(target.id, [journal.slug], sys.id);
+      await usersService.setReviewerJournals(target.id, [journal.slug], sys.id);
+      await usersService.changeRolesForUser(
+        target.id,
+        { remove: [ROLE_SLUGS.REVIEWER] },
+        sys.id,
+      );
+      await expect(
+        dataSource.transaction(async (em) => {
+          await em.query('DELETE FROM user_roles WHERE user_id = $1', [
+            target.id,
+          ]);
+          throw new Error('test rollback');
+        }),
+      ).rejects.toThrow('test rollback');
+
+      const history = (await browser.get(path).expect(200))
+        .body as RoleHistoryPage;
+      expect(history.nextCursor).toBeNull();
+      expect(history.items).toHaveLength(6);
+      expect(history.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'role_granted',
+            roleSlug: ROLE_SLUGS.AUTHOR,
+            source: 'system',
+          }),
+          expect.objectContaining({
+            action: 'role_granted',
+            roleSlug: ROLE_SLUGS.COPYEDITOR,
+            actorId: sys.id,
+          }),
+          expect.objectContaining({
+            action: 'role_granted',
+            roleSlug: ROLE_SLUGS.REVIEWER,
+            actorId: sys.id,
+          }),
+          expect.objectContaining({
+            action: 'role_revoked',
+            roleSlug: ROLE_SLUGS.REVIEWER,
+            actorId: sys.id,
+          }),
+          expect.objectContaining({
+            action: 'journal_assigned',
+            journalSlug: journal.slug,
+            actorId: sys.id,
+          }),
+          expect.objectContaining({
+            action: 'journal_unassigned',
+            journalSlug: journal.slug,
+            actorId: sys.id,
+          }),
+        ]),
+      );
+      expect(
+        (await rbacService.getEffectiveForUser(target.id)).roleSlugs,
+      ).toContain(ROLE_SLUGS.COPYEDITOR);
+
+      // One INSERT makes these timestamps identical and forces the cursor to use the event ID.
+      await dataSource.query(
+        `INSERT INTO user_role_history (user_id, action, role_slug, source)
+         SELECT $1, 'role_granted', 'reviewer', 'system' FROM generate_series(1, 26)`,
+        [target.id],
+      );
+      const first = (await browser.get(path).expect(200))
+        .body as RoleHistoryPage;
+      const second = (
+        await browser.get(path).query({ cursor: first.nextCursor }).expect(200)
+      ).body as RoleHistoryPage;
+      const ids = [...first.items, ...second.items].map(({ id }) => id);
+      expect(first.items).toHaveLength(25);
+      expect(second.nextCursor).toBeNull();
+      expect(new Set(ids).size).toBe(32);
+    });
 
     it('enforces PostgreSQL handover invariants, idempotency, staff release, and recorded history', async () => {
       const sys = await createUserWithRoles('sys', [
@@ -295,6 +423,18 @@ type ApprovalRow = {
         roleSlug: ROLE_SLUGS.JOURNAL_MANAGER,
       });
       expect(j1BeforeHandover?.userId).toBe(jm1.id);
+      const historyRepo = dataSource.getRepository(UserRoleHistory);
+      expect(
+        await historyRepo.findBy({
+          userId: candidate.id,
+          source: 'invitation',
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          action: 'role_granted',
+          actorId: candidate.id,
+        }),
+      ]);
 
       // 4. Vacancy prevention: dropping j2 from jm1 without appointing a replacement fails
       await expect(
@@ -413,6 +553,43 @@ type ApprovalRow = {
       );
       expect(jm1EffectiveAfterAll.roleSlugs).not.toContain(
         ROLE_SLUGS.JOURNAL_MANAGER,
+      );
+      expect(
+        await historyRepo.findBy({ userId: jm1.id, source: 'admin' }),
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'journal_unassigned',
+            journalSlug: j1.slug,
+            actorId: sys.id,
+          }),
+          expect.objectContaining({
+            action: 'journal_unassigned',
+            journalSlug: j2.slug,
+            actorId: sys.id,
+          }),
+          expect.objectContaining({
+            action: 'role_revoked',
+            roleSlug: ROLE_SLUGS.JOURNAL_MANAGER,
+            actorId: sys.id,
+          }),
+        ]),
+      );
+      expect(
+        await historyRepo.findBy({ userId: candidate.id, source: 'admin' }),
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'journal_assigned',
+            journalSlug: j1.slug,
+            actorId: sys.id,
+          }),
+          expect.objectContaining({
+            action: 'journal_assigned',
+            journalSlug: j2.slug,
+            actorId: sys.id,
+          }),
+        ]),
       );
 
       // A subsequent handover appends a row while the earlier record stays intact.

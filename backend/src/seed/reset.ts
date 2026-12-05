@@ -31,6 +31,7 @@ export async function resetAllDevData(dataSource: DataSource): Promise<void> {
       role_invitations,
       revoked_tokens,
       submissions,
+      user_role_history,
       user_roles,
       users,
       ai_jobs,
