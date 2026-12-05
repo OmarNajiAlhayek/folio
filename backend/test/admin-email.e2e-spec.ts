@@ -15,7 +15,7 @@
  */
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
-import * as bcrypt from 'bcrypt';
+import { hashPassword } from '../src/auth/password-hash.util';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
@@ -46,7 +46,7 @@ describe('Admin email (e2e)', () => {
     const rbacService = app.get(RbacService);
     const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const password = 'E2eAdminEmail1!';
-    const passwordHash = await bcrypt.hash(password, 6);
+    const passwordHash = await hashPassword(password);
 
     const systemManager = await usersService.create({
       email: `admin-email-system-manager-${suffix}@test.local`,

@@ -54,7 +54,7 @@ COPY backend/src/ backend/src/
 RUN cd backend && npm run build
 
 # ---------- prod-deps: runtime dependency tree only ----------------------------
-# Native modules (bcrypt, sharp) may compile here, so the toolchain is present in
+# Native modules (argon2, sharp) may compile here, so the toolchain is present in
 # this stage and absent from the final image.
 FROM base AS prod-deps
 RUN apt-get update \

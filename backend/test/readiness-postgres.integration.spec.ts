@@ -22,7 +22,7 @@ import {
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import * as bcrypt from 'bcrypt';
+import { hashPassword } from '../src/auth/password-hash.util';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -169,7 +169,7 @@ type ApprovalRow = {
       label: string,
       roleSlugs: string[],
     ): Promise<{ id: string; email: string }> {
-      const passwordHash = await bcrypt.hash('RegTestPass1!', 4);
+      const passwordHash = await hashPassword('RegTestPass1!');
       const user = await usersService.create({
         email: `pg-${label}-${suffix}-${randomUUID().slice(0, 6)}@test.local`,
         passwordHash,

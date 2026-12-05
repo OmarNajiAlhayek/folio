@@ -10,7 +10,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
-import * as bcrypt from 'bcrypt';
 import { resolveEmailLocale } from '../common/email-locale';
 import {
   dashboardPageUrl,
@@ -35,6 +34,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { AuthChallengesService } from './auth-challenges.service';
 import { RegisterDto } from './dto/register.dto';
 import { jwtFromCookieOrBearer } from './jwt-from-request.util';
+import { hashPassword, verifyPassword } from './password-hash.util';
 import { refreshFromCookieOrBody } from './refresh-from-request.util';
 import { RevokedTokensService } from './revoked-tokens.service';
 import {
@@ -42,8 +42,6 @@ import {
   type SessionMeta,
 } from './refresh-sessions.service';
 import { JwtPayload } from './strategies/jwt.strategy';
-
-const SALT_ROUNDS = 10;
 
 /** Same body for every rejected register — do not confirm that an email or ORCID exists. */
 const REGISTRATION_FAILED = {
@@ -94,15 +92,15 @@ export class AuthService {
     const existing = await this.usersService.findByEmail(email);
     if (existing) {
       // Same cost as a new account so a timing side-channel does not confirm the email.
-      await bcrypt.hash(password, SALT_ROUNDS);
+      await hashPassword(password);
       throw new BadRequestException(REGISTRATION_FAILED);
     }
     const orcidTaken = await this.usersService.findByOrcid(orcid);
     if (orcidTaken) {
-      await bcrypt.hash(password, SALT_ROUNDS);
+      await hashPassword(password);
       throw new BadRequestException(REGISTRATION_FAILED);
     }
-    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+    const passwordHash = await hashPassword(password);
     const user = await this.usersService.create({
       email,
       passwordHash,
@@ -145,7 +143,7 @@ export class AuthService {
         code: 'ORCID_SIGN_IN_REQUIRED',
       });
     }
-    const ok = await bcrypt.compare(password, user.passwordHash);
+    const ok = await verifyPassword(password, user.passwordHash);
     if (!ok) {
       throw new UnauthorizedException({
         message: 'Invalid email or password',
@@ -307,7 +305,7 @@ export class AuthService {
 
   async resetPassword(token: string, password: string): Promise<{ ok: true }> {
     const userId = await this.authChallenges.consumeResetToken(token);
-    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+    const passwordHash = await hashPassword(password);
     await this.usersService.updatePasswordHash(userId, passwordHash);
     await this.refreshSessions.revokeAllForUser(userId);
     return { ok: true };
@@ -434,7 +432,7 @@ export class AuthService {
         code: 'CONFLICT',
       });
     }
-    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+    const passwordHash = await hashPassword(password);
     await this.usersService.updatePasswordHash(userId, passwordHash);
     return { ok: true };
   }

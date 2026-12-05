@@ -8,7 +8,7 @@
 #
 # Hot reload is enabled for backend and frontend via bind-mounted source trees.
 # node_modules are kept inside each container (anonymous volumes shadow the
-# host copy) so platform-native binaries (bcrypt, sharp, …) stay intact.
+# host copy) so platform-native binaries (argon2, sharp, …) stay intact.
 #
 # Ports exposed to the host mirror the native-dev defaults:
 #   frontend      → http://localhost:5240

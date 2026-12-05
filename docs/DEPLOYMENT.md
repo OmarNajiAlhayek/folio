@@ -40,7 +40,7 @@ base ──> workspace ──> build ──────┐
            and compiled)  prod-deps ─┘
 ```
 
-Compilers (`python3 make g++`, needed by `bcrypt` and `sharp`) exist only in intermediate
+Compilers (`python3 make g++`, needed by `argon2` and `sharp`) exist only in intermediate
 stages. The runtime stage contains no toolchain, no dev dependencies, no source.
 
 ### Build arguments

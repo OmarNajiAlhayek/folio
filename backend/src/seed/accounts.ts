@@ -1,4 +1,3 @@
-import * as bcrypt from 'bcrypt';
 import type { RequestUser } from '../common/types/request-user';
 import type { User } from '../entities/user.entity';
 import { JOURNAL_CATALOG } from '../journals/journal-catalog';
@@ -14,6 +13,7 @@ import {
 } from '../journals/seed-journals';
 import { ROLE_SLUGS } from '../rbac/permission-slugs';
 import { orcidCheckCharacter } from '../auth/orcid-id.util';
+import { hashPassword, isArgon2idHash } from '../auth/password-hash.util';
 import type { SeedContext } from './context';
 
 export const SAMPLE_AUTHOR = {
@@ -137,7 +137,7 @@ export async function ensureUser(
 ): Promise<User> {
   let user = await usersService.findByEmail(def.email);
   if (!user) {
-    const passwordHash = await bcrypt.hash(def.password, 10);
+    const passwordHash = await hashPassword(def.password);
     user = await usersService.create({
       email: def.email,
       passwordHash,
@@ -148,6 +148,18 @@ export async function ensureUser(
       willingToReview: def.profile?.willingToReview ?? false,
     });
   } else {
+    if (user.passwordHash && !isArgon2idHash(user.passwordHash)) {
+      const passwordHash = await hashPassword(def.password);
+      if (
+        await usersService.updatePasswordHash(
+          user.id,
+          passwordHash,
+          user.passwordHash,
+        )
+      ) {
+        user.passwordHash = passwordHash;
+      }
+    }
     if (def.profile) {
       await usersService.patchResearcherProfile(user.id, def.profile);
     }

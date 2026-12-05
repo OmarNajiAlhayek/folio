@@ -861,8 +861,14 @@ export class UsersService {
   async updatePasswordHash(
     userId: string,
     passwordHash: string,
-  ): Promise<void> {
-    await this.usersRepo.update({ id: userId }, { passwordHash });
+    expectedPasswordHash?: string,
+  ): Promise<boolean> {
+    const criteria =
+      expectedPasswordHash === undefined
+        ? { id: userId }
+        : { id: userId, passwordHash: expectedPasswordHash };
+    const result = await this.usersRepo.update(criteria, { passwordHash });
+    return result.affected === 1;
   }
 
   isEmailVerified(user: User): boolean {

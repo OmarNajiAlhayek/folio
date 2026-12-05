@@ -13,7 +13,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import * as bcrypt from 'bcrypt';
+import { hashPassword } from '../src/auth/password-hash.util';
 import * as amqplib from 'amqplib';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -82,7 +82,7 @@ function sleep(ms: number): Promise<void> {
     const submissionsRepo = app.get(getRepositoryToken(Submission));
     const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const password = 'PipeInteg1!';
-    const passwordHash = await bcrypt.hash(password, 6);
+    const passwordHash = await hashPassword(password);
 
     const author = await usersService.create({
       email: `pipe-author-${suffix}@test.local`,
