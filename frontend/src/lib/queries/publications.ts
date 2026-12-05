@@ -15,6 +15,7 @@ import {
 import { queryKeys } from '@/lib/query-keys';
 
 export const PUBLICATION_CATALOG_PAGE_SIZE = 20;
+export const RECENT_PUBLICATIONS_LIMIT = 3;
 /** Matches backend default for semantic catalog search (max 30). */
 export const PUBLICATION_SEMANTIC_DEFAULT_LIMIT = 20;
 
@@ -75,6 +76,18 @@ export function usePublicationsCatalog(
         ),
       ),
     placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+export function useRecentPublications() {
+  return useQuery({
+    queryKey: queryKeys.recentPublications,
+    queryFn: ({ signal }) =>
+      publicJson<PublicationCatalogPage>(
+        `/public/submissions?limit=${RECENT_PUBLICATIONS_LIMIT}&offset=0`,
+        { signal },
+      ),
     retry: false,
   });
 }

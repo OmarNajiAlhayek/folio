@@ -21,6 +21,7 @@ export const queryKeys = {
     ['reviewerDirectory', slug, 'detail', reviewerId] as const,
   publicationsCatalog: (filters: PublicationCatalogFilters) =>
     ['publications', 'catalog', filters] as const,
+  recentPublications: ['publications', 'recent'] as const,
   publicationDetail: (slug: string) => ['publication', slug] as const,
   publicationRelated: (slug: string) =>
     ['publication', slug, 'related'] as const,
@@ -28,9 +29,9 @@ export const queryKeys = {
   journalOptions: ['journals', 'options'] as const,
   journalRoleHolders: (roleSlug: string) =>
     ['users', 'journal-role-holders', roleSlug] as const,
-  /** Staff editing (`GET /journals/editable`); under `journals` so portal invalidation reaches it. */
   userRoleHistory: (profileSlug: string) =>
     ['users', 'role-history', profileSlug] as const,
+  /** Staff editing (`GET /journals/editable`); under `journals` so portal invalidation reaches it. */
   editableJournals: ['journals', 'editable'] as const,
   editorialBoard: (slug: string) =>
     ['journals', 'editable', slug, 'editorial-board'] as const,
