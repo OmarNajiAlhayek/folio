@@ -49,6 +49,8 @@ import { RemindersService } from './reminders.service';
 import { SectionEditorWorkflowService } from './section-editor-workflow.service';
 import { SubmissionRoutingService } from './submission-routing.service';
 import { ReviewerDirectoryService } from './reviewer-directory.service';
+import { JournalReviewersController } from './journal-reviewers.controller';
+import { JournalReviewersService } from './journal-reviewers.service';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { JournalsModule } from '../journals/journals.module';
 import { RbacModule } from '../rbac/rbac.module';
@@ -93,6 +95,7 @@ import { AuthModule } from '../auth/auth.module';
   ],
   controllers: [
     SubmissionsController,
+    JournalReviewersController,
     AssignmentsController,
     DiscussionsController,
     DiscussionProductionController,
@@ -122,6 +125,7 @@ import { AuthModule } from '../auth/auth.module';
     SectionEditorWorkflowService,
     SubmissionRoutingService,
     ReviewerDirectoryService,
+    JournalReviewersService,
     PermissionsGuard,
   ],
   exports: [

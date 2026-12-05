@@ -38,6 +38,7 @@ describe('visibleNavItems', () => {
       'journals',
       'userGuide',
       'dashboard',
+      'profile',
       'submissions',
     ]);
   });
@@ -48,6 +49,7 @@ describe('visibleNavItems', () => {
       'journals',
       'userGuide',
       'dashboard',
+      'profile',
       'myReviews',
     ]);
   });
@@ -56,17 +58,20 @@ describe('visibleNavItems', () => {
     expect(labels(ALL_PERMISSIONS)).toHaveLength(NAV_ITEMS.length);
   });
 
-  it('gates the editor queue and search curation independently', () => {
+  it('shows the editor queue and reviewer history independently of search curation', () => {
     expect(labels([PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE])).toEqual([
       'publications',
       'journals',
       'userGuide',
       'dashboard',
+      'profile',
       'editor',
+      'reviewers',
     ]);
     const curationOnly = labels([PERMISSION_SLUGS.SEARCH_CURATE]);
     expect(curationOnly).toContain('searchCuration');
     expect(curationOnly).not.toContain('editor');
+    expect(curationOnly).not.toContain('reviewers');
   });
 
   it('shows journal details to an editor-in-chief without the other admin links', () => {
@@ -82,7 +87,9 @@ describe('visibleNavItems', () => {
       'journals',
       'userGuide',
       'dashboard',
+      'profile',
       'editor',
+      'reviewers',
       'journalSettings',
       'searchCuration',
     ]);

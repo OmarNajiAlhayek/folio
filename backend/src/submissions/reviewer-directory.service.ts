@@ -13,6 +13,10 @@ import { RbacService } from '../rbac/rbac.service';
 import { JournalMembershipService } from '../journals/journal-membership.service';
 import { SubmissionAccessService } from './submission-access.service';
 import {
+  reviewerHistoryScope,
+  type ReviewerHistoryScope,
+} from './reviewer-history-scope';
+import {
   ACTIVE_REVIEW_STATUSES,
   reviewerAvailabilityView,
   reviewerBlockReason,
@@ -63,7 +67,6 @@ export type ReviewerRecentAssignment = {
   submittedAt: string | null;
   recommendation: string | null;
   journal: { slug: string; titleEn: string; titleAr: string } | null;
-  /** Null when the manuscript is in a journal the caller does not edit. */
   submission: { slug: string | null; title: string } | null;
 };
 
@@ -80,6 +83,7 @@ export type ReviewerAggregateRow = {
   declined: number;
   completed: number;
   active: number;
+  overdue: number;
   avgDaysToRespond: number | null;
   avgDaysToComplete: number | null;
   dueTracked: number;
@@ -95,10 +99,8 @@ type RecentAssignmentRow = {
   reviewDueAt: Date | null;
   submittedAt: Date | null;
   recommendation: string | null;
-  submissionId: string;
   submissionSlug: string | null;
   submissionTitle: string;
-  journalId: string | null;
   journalSlug: string | null;
   journalTitleEn: string | null;
   journalTitleAr: string | null;
@@ -106,12 +108,16 @@ type RecentAssignmentRow = {
 
 const RECENT_LIMIT = 10;
 
-const EMPTY_AGGREGATE: Omit<ReviewerAggregateRow, 'reviewerId'> = {
+export const EMPTY_REVIEWER_AGGREGATE: Omit<
+  ReviewerAggregateRow,
+  'reviewerId'
+> = {
   invitations: 0,
   accepted: 0,
   declined: 0,
   completed: 0,
   active: 0,
+  overdue: 0,
   avgDaysToRespond: null,
   avgDaysToComplete: null,
   dueTracked: 0,
@@ -173,10 +179,10 @@ export class ReviewerDirectoryService {
     slug: string,
     user: RequestUser,
   ): Promise<ReviewerDirectoryEntry[]> {
-    const submission = await this.readableSubmission(slug, user);
+    const { submission, scope } = await this.editableSubmission(slug, user);
     const reviewers = await this.loadReviewerPool(submission.journalId);
     if (reviewers.length === 0) return [];
-    return this.buildEntries(submission, reviewers);
+    return this.buildEntries(submission, reviewers, scope);
   }
 
   async getReviewerDetail(
@@ -184,7 +190,7 @@ export class ReviewerDirectoryService {
     reviewerId: string,
     user: RequestUser,
   ): Promise<ReviewerDetail> {
-    const submission = await this.readableSubmission(slug, user);
+    const { submission, scope } = await this.editableSubmission(slug, user);
     // Not restricted to the willing pool: the sidebar opens this for reviewers
     // already assigned, who may have opted out since.
     const reviewer = await this.usersRepo.findOne({
@@ -203,20 +209,26 @@ export class ReviewerDirectoryService {
       });
     }
     const [[entry], recommendations, recent] = await Promise.all([
-      this.buildEntries(submission, [reviewer]),
-      this.loadRecommendations(reviewerId),
-      this.loadRecent(reviewerId, submission, user),
+      this.buildEntries(submission, [reviewer], scope),
+      this.loadRecommendations(reviewerId, scope),
+      this.loadRecent(reviewerId, scope),
     ]);
     return { ...entry, recommendations, recent };
   }
 
-  private async readableSubmission(
-    slug: string,
-    user: RequestUser,
-  ): Promise<Submission> {
+  private async editableSubmission(slug: string, user: RequestUser) {
     const submission = await this.access.getBySlugOrThrow(slug);
-    await this.access.assertCanRead(submission, user);
-    return submission;
+    this.access.assertEditorQueueSubmissionVisible(submission);
+    await this.access.assertStaffSubmissionScope(submission, user);
+    const journals = await this.access.editorQueueJournalIds(user);
+    return {
+      submission,
+      scope: reviewerHistoryScope(
+        submission.journalId,
+        user,
+        journals.includes(submission.journalId),
+      ),
+    };
   }
 
   /** The same pool `GET /users/reviewer-candidates` has always offered. */
@@ -242,10 +254,12 @@ export class ReviewerDirectoryService {
   private async buildEntries(
     submission: Submission,
     reviewers: User[],
+    scope: ReviewerHistoryScope,
   ): Promise<ReviewerDirectoryEntry[]> {
     const ids = reviewers.map((r) => r.id);
-    const [aggregates, onThisSubmission] = await Promise.all([
-      this.loadAggregates(ids),
+    const [aggregates, activeLoads, onThisSubmission] = await Promise.all([
+      this.loadAggregates(ids, scope),
+      this.loadActiveLoads(ids),
       this.loadStatusOnSubmission(
         submission.id,
         ids,
@@ -254,7 +268,8 @@ export class ReviewerDirectoryService {
     ]);
     const today = utcToday();
     return reviewers.map((r) => {
-      const agg = aggregates.get(r.id) ?? EMPTY_AGGREGATE;
+      const agg = aggregates.get(r.id) ?? EMPTY_REVIEWER_AGGREGATE;
+      const activeLoad = activeLoads.get(r.id) ?? 0;
       const availability = reviewerAvailabilityView(r, today);
       const thisStatus = onThisSubmission.get(r.id) ?? null;
       const conflictOfInterest =
@@ -267,7 +282,7 @@ export class ReviewerDirectoryService {
         orcid: r.orcid,
         reviewKeywords: r.reviewKeywords,
         availability,
-        capacity: { active: agg.active, max: r.reviewerMaxActiveReviews },
+        capacity: { active: activeLoad, max: r.reviewerMaxActiveReviews },
         stats: toReviewerStatsSummary(agg),
         thisSubmissionStatus: thisStatus,
         conflictOfInterest,
@@ -280,7 +295,7 @@ export class ReviewerDirectoryService {
             'completed',
           ].includes(thisStatus ?? ''),
           available: availability.available,
-          activeLoad: agg.active,
+          activeLoad,
           maxActive: r.reviewerMaxActiveReviews,
         }),
       };
@@ -289,6 +304,7 @@ export class ReviewerDirectoryService {
 
   async loadAggregates(
     reviewerIds: string[],
+    scope: ReviewerHistoryScope,
   ): Promise<Map<string, ReviewerAggregateRow>> {
     if (reviewerIds.length === 0) return new Map();
     // Day arithmetic in SQL: EXTRACT(EPOCH …) / 86400 keeps fractional days,
@@ -303,6 +319,7 @@ export class ReviewerDirectoryService {
               COUNT(*) FILTER (WHERE a.status = $4)::int AS "declined",
               COUNT(*) FILTER (WHERE a.status = $3)::int AS "completed",
               COUNT(*) FILTER (WHERE a.status = ANY($5::varchar[]))::int AS "active",
+              COUNT(*) FILTER (WHERE a.status = $2 AND a.review_due_at < now())::int AS "overdue",
               (AVG(GREATEST(0, EXTRACT(EPOCH FROM (a.responded_at - a.assigned_at))) / 86400)
                  FILTER (WHERE a.responded_at IS NOT NULL))::float8 AS "avgDaysToRespond",
               (AVG(GREATEST(0, EXTRACT(EPOCH FROM (r.submitted_at - COALESCE(a.responded_at, a.assigned_at)))) / 86400)
@@ -313,8 +330,10 @@ export class ReviewerDirectoryService {
                                  AND r.submitted_at <= a.review_due_at)::int AS "onTime",
               MAX(r.submitted_at) AS "lastCompletedAt"
          FROM review_assignments a
+         JOIN submissions s ON s.id = a.submission_id
          LEFT JOIN reviews r ON r.assignment_id = a.id
         WHERE a.reviewer_id = ANY($1::uuid[])
+          AND ${scope.where(6)}
         GROUP BY a.reviewer_id`,
       [
         reviewerIds,
@@ -322,9 +341,22 @@ export class ReviewerDirectoryService {
         AssignmentStatus.COMPLETED,
         AssignmentStatus.DECLINED,
         ACTIVE_REVIEW_STATUSES,
+        ...scope.parameters,
       ],
     );
     return new Map(rows.map((row) => [row.reviewerId, row]));
+  }
+
+  private async loadActiveLoads(reviewerIds: string[]) {
+    const rows: Array<{ reviewerId: string; active: number }> =
+      await this.assignmentsRepo.query(
+        `SELECT reviewer_id AS "reviewerId", COUNT(*)::int AS active
+           FROM review_assignments
+          WHERE reviewer_id = ANY($1::uuid[]) AND status = ANY($2::varchar[])
+          GROUP BY reviewer_id`,
+        [reviewerIds, ACTIVE_REVIEW_STATUSES],
+      );
+    return new Map(rows.map((row) => [row.reviewerId, row.active]));
   }
 
   /** Newest assignment per reviewer on this manuscript, in the current round. */
@@ -345,52 +377,27 @@ export class ReviewerDirectoryService {
 
   private async loadRecommendations(
     reviewerId: string,
+    scope: ReviewerHistoryScope,
   ): Promise<Record<string, number>> {
     const rows: Array<{ recommendation: string; n: number }> =
       await this.assignmentsRepo.query(
         `SELECT r.recommendation AS "recommendation", COUNT(*)::int AS "n"
            FROM reviews r
            JOIN review_assignments a ON a.id = r.assignment_id
+           JOIN submissions s ON s.id = a.submission_id
           WHERE a.reviewer_id = $1
+            AND ${scope.where(2)}
           GROUP BY r.recommendation`,
-        [reviewerId],
+        [reviewerId, ...scope.parameters],
       );
     return Object.fromEntries(rows.map((r) => [r.recommendation, r.n]));
   }
 
-  /**
-   * Titles of unpublished manuscripts are editorial information of the
-   * journal they were sent to. The caller sees titles from journals where
-   * they are editor-in-chief, section editor, or journal manager, and the
-   * manuscript in front of them. Anything else shows only as "a manuscript
-   * in {journal}".
-   */
   private async loadRecent(
     reviewerId: string,
-    current: Submission,
-    user: RequestUser,
+    scope: ReviewerHistoryScope,
   ): Promise<ReviewerRecentAssignment[]> {
-    const [editorJournals, sectionJournals, managerJournals, rows] =
-      await Promise.all([
-        this.journalMemberships.listJournalIdsForUser(
-          user.sub,
-          ROLE_SLUGS.EDITOR,
-        ),
-        this.journalMemberships.listJournalIdsForUser(
-          user.sub,
-          ROLE_SLUGS.SECTION_EDITOR,
-        ),
-        this.journalMemberships.listJournalIdsForUser(
-          user.sub,
-          ROLE_SLUGS.JOURNAL_MANAGER,
-        ),
-        this.queryRecent(reviewerId),
-      ]);
-    const visibleJournals = new Set([
-      ...editorJournals,
-      ...sectionJournals,
-      ...managerJournals,
-    ]);
+    const rows = await this.queryRecent(reviewerId, scope);
     return rows.map((row) => ({
       assignmentId: row.assignmentId,
       status: row.status,
@@ -406,16 +413,13 @@ export class ReviewerDirectoryService {
             titleAr: row.journalTitleAr ?? '',
           }
         : null,
-      submission:
-        row.submissionId === current.id ||
-        (row.journalId != null && visibleJournals.has(row.journalId))
-          ? { slug: row.submissionSlug, title: row.submissionTitle }
-          : null,
+      submission: { slug: row.submissionSlug, title: row.submissionTitle },
     }));
   }
 
   private async queryRecent(
     reviewerId: string,
+    scope: ReviewerHistoryScope,
   ): Promise<RecentAssignmentRow[]> {
     const rows: RecentAssignmentRow[] = await this.assignmentsRepo.query(
       `SELECT a.id AS "assignmentId",
@@ -425,10 +429,8 @@ export class ReviewerDirectoryService {
               a.review_due_at AS "reviewDueAt",
               r.submitted_at AS "submittedAt",
               r.recommendation AS "recommendation",
-              s.id AS "submissionId",
               s.slug AS "submissionSlug",
               s.title AS "submissionTitle",
-              j.id AS "journalId",
               j.slug AS "journalSlug",
               j.title_en AS "journalTitleEn",
               j.title_ar AS "journalTitleAr"
@@ -437,9 +439,10 @@ export class ReviewerDirectoryService {
          LEFT JOIN journals j ON j.id = s.journal_id
          LEFT JOIN reviews r ON r.assignment_id = a.id
         WHERE a.reviewer_id = $1
-        ORDER BY a.assigned_at DESC
+          AND ${scope.where(2)}
+        ORDER BY a.assigned_at DESC, a.id DESC
         LIMIT ${RECENT_LIMIT}`,
-      [reviewerId],
+      [reviewerId, ...scope.parameters],
     );
     return rows;
   }

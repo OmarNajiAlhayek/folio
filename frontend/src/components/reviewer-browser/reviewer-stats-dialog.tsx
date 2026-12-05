@@ -239,7 +239,7 @@ function DetailBody({ reviewer }: { reviewer: ReviewerDetail }) {
 
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <StatTile
-          label={t('kpiActive')}
+          label={t('activeAcrossFolio')}
           value={String(capacity.active)}
           detail={
             capacity.max == null

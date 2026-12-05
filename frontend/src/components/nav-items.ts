@@ -29,6 +29,7 @@ export type NavHref =
   | '/profile'
   | '/submissions'
   | '/editor'
+  | '/reviewers'
   | '/section-editor'
   | '/assignments'
   | '/copyedit-assignments'
@@ -47,6 +48,7 @@ export type NavLabelKey =
   | 'profile'
   | 'submissions'
   | 'editor'
+  | 'reviewers'
   | 'sectionEditor'
   | 'myReviews'
   | 'copyediting'
@@ -125,6 +127,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     labelKey: 'editor',
     match: 'exact',
     icon: BookOpen,
+    isVisible: ({ signedIn, perms }) =>
+      signedIn && perms.has(PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE),
+  },
+  {
+    href: '/reviewers',
+    labelKey: 'reviewers',
+    match: 'exact',
+    icon: Users,
     isVisible: ({ signedIn, perms }) =>
       signedIn && perms.has(PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE),
   },

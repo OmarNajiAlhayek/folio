@@ -16,7 +16,7 @@ import type { SubmissionViewerRole } from './submission-viewer-role';
  * `@Exclude()` that backs them up when something is serialized directly.
  */
 
-const HASH = '$2b$10$exampleexampleexampleexampleexampleexampleexample';
+const HASH = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$cGFzc3dvcmRoYXNo';
 
 function makeUser(over: Partial<User> = {}): User {
   const u = new User();

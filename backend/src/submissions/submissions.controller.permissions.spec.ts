@@ -4,15 +4,19 @@ import { Reflector } from '@nestjs/core';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { PERMISSION_SLUGS } from '../rbac/permission-slugs';
 import type { RequestUser } from '../common/types/request-user';
+import { JournalReviewersController } from './journal-reviewers.controller';
 import { SubmissionsController } from './submissions.controller';
 
 function mockContext(
   user: RequestUser,
   handler: (...args: unknown[]) => unknown,
+  controller:
+    | typeof SubmissionsController
+    | typeof JournalReviewersController = SubmissionsController,
 ): ExecutionContext {
   return {
     getHandler: () => handler,
-    getClass: () => SubmissionsController,
+    getClass: () => controller,
     switchToHttp: () => ({
       getRequest: () => ({ user }),
     }),
@@ -28,6 +32,34 @@ describe('SubmissionsController permissions guard', () => {
     roleSlugs: [],
     permissionSlugs: [],
   };
+
+  it.each([
+    JournalReviewersController.prototype.listJournals,
+    JournalReviewersController.prototype.listReviewers,
+    JournalReviewersController.prototype.getReviewer,
+  ])('requires journal-wide queue permission for %p', (handler) => {
+    const sectionEditor = {
+      ...stranger,
+      permissionSlugs: [
+        PERMISSION_SLUGS.SUBMISSION_VIEW_SECTION_QUEUE,
+        PERMISSION_SLUGS.SUBMISSION_ASSIGN_REVIEWER,
+      ],
+    };
+    const journalStaff = {
+      ...stranger,
+      permissionSlugs: [PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE],
+    };
+    expect(() =>
+      guard.canActivate(
+        mockContext(sectionEditor, handler, JournalReviewersController),
+      ),
+    ).toThrow(ForbiddenException);
+    expect(
+      guard.canActivate(
+        mockContext(journalStaff, handler, JournalReviewersController),
+      ),
+    ).toBe(true);
+  });
 
   it('findOne denies before service when user has no read slugs', () => {
     expect(() =>
@@ -98,15 +130,30 @@ describe('SubmissionsController permissions guard', () => {
   it.each([
     SubmissionsController.prototype.listAuthorNextActions,
     SubmissionsController.prototype.listAuthorManuscripts,
-  ])('requires author permission for %p even when the user has an editorial queue', (handler) => {
-    const editor = {
-      ...stranger,
-      permissionSlugs: [PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE],
-    };
-    expect(() => guard.canActivate(mockContext(editor, handler))).toThrow(ForbiddenException);
-    expect(guard.canActivate(mockContext({
-      ...editor,
-      permissionSlugs: [...editor.permissionSlugs, PERMISSION_SLUGS.SUBMISSION_MANAGE_OWN],
-    }, handler))).toBe(true);
-  });
+  ])(
+    'requires author permission for %p even when the user has an editorial queue',
+    (handler) => {
+      const editor = {
+        ...stranger,
+        permissionSlugs: [PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE],
+      };
+      expect(() => guard.canActivate(mockContext(editor, handler))).toThrow(
+        ForbiddenException,
+      );
+      expect(
+        guard.canActivate(
+          mockContext(
+            {
+              ...editor,
+              permissionSlugs: [
+                ...editor.permissionSlugs,
+                PERMISSION_SLUGS.SUBMISSION_MANAGE_OWN,
+              ],
+            },
+            handler,
+          ),
+        ),
+      ).toBe(true);
+    },
+  );
 });

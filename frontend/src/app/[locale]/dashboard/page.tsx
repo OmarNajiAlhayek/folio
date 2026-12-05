@@ -41,6 +41,7 @@ import {
   Building2,
   ChevronRight,
   BadgeCheck,
+  Users,
 } from 'lucide-react';
 import { formatSubmissionUpdatedAt } from '@/lib/submission-list-ui';
 import { ActiveSessionsCard } from '@/components/active-sessions-card';
@@ -139,6 +140,7 @@ function DashboardSkeleton() {
 
 export default function DashboardPage() {
   const t = useTranslations('Dashboard');
+  const tNav = useTranslations('Nav');
   const tCommon = useTranslations('Common');
   const tOrcid = useTranslations('Orcid');
   const locale = useLocale();
@@ -200,9 +202,14 @@ export default function DashboardPage() {
           .then((rows) => {
             if (!cancelled) {
               setReviewInvites(rows.filter((r) => r.status === 'invited'));
-              setActiveReviews(rows.filter(
-                (r) => r.status === 'accepted' && r.slug && r.submission?.status === 'under_review',
-              ));
+              setActiveReviews(
+                rows.filter(
+                  (r) =>
+                    r.status === 'accepted' &&
+                    r.slug &&
+                    r.submission?.status === 'under_review',
+                ),
+              );
             }
           })
           .catch(() => {
@@ -332,7 +339,10 @@ export default function DashboardPage() {
       ? [{ href: '/submissions', label: t('mySubmissions') } as const]
       : []),
     ...(canEditorQueue
-      ? [{ href: '/editor', label: t('editorQueue') } as const]
+      ? [
+          { href: '/editor', label: t('editorQueue') } as const,
+          { href: '/reviewers', label: tNav('reviewers') } as const,
+        ]
       : []),
     ...(canAssignments
       ? [{ href: '/assignments', label: t('myReviewAssignments') } as const]
@@ -374,6 +384,16 @@ export default function DashboardPage() {
           iconBg:
             'bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400',
           icon: <ClipboardList className="size-5" />,
+        };
+      case '/reviewers':
+        return {
+          description: t('linkDescReviewers'),
+          colorClass:
+            'from-indigo-500/10 to-indigo-500/5 dark:from-indigo-500/15 dark:to-indigo-500/5 text-indigo-600 dark:text-indigo-400 group-hover:border-indigo-500/35',
+          glowClass: 'hover-glow-indigo',
+          iconBg:
+            'bg-indigo-500/12 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-400',
+          icon: <Users className="size-5" />,
         };
       default:
         return {
@@ -452,33 +472,49 @@ export default function DashboardPage() {
         />
       </header>
 
-      {canBrowseAuthorSubmissionsNav(me.permissions) && <AuthorOnboarding userId={me.id} />}
+      {canBrowseAuthorSubmissionsNav(me.permissions) && (
+        <AuthorOnboarding userId={me.id} />
+      )}
       {canAssignments && activeReviews.length > 0 && (
         <section className="mb-8 rounded-2xl border border-ink/10 bg-surface p-5 sm:p-6">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4">
-            <h2 className="font-serif text-2xl font-semibold text-ink">{t('activeReviews')}</h2>
+            <h2 className="font-serif text-2xl font-semibold text-ink">
+              {t('activeReviews')}
+            </h2>
             <GuideLink article="reviewers" />
           </div>
           <ul className="divide-y divide-ink/10">
             {activeReviews.map((review) => (
-              <li key={review.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <li
+                key={review.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-3"
+              >
                 <div>
                   <p className="font-medium text-ink" dir="auto">
                     {review.submission?.title ?? t('untitledSubmission')}
                   </p>
                   {review.journal && (
                     <p className="mt-1 text-xs text-ink/65" dir="auto">
-                      {locale === 'ar' ? review.journal.titleAr : review.journal.titleEn}
+                      {locale === 'ar'
+                        ? review.journal.titleAr
+                        : review.journal.titleEn}
                     </p>
                   )}
                   {review.reviewDueAt && (
                     <p className="mt-1 text-xs text-ink/65">
-                      {t('reviewDeadline', { date: formatSubmissionUpdatedAt(review.reviewDueAt, locale) })}
+                      {t('reviewDeadline', {
+                        date: formatSubmissionUpdatedAt(
+                          review.reviewDueAt,
+                          locale,
+                        ),
+                      })}
                     </p>
                   )}
                 </div>
                 <Button asChild size="sm">
-                  <Link href={`/assignments/${encodeURIComponent(review.slug!)}/review`}>
+                  <Link
+                    href={`/assignments/${encodeURIComponent(review.slug!)}/review`}
+                  >
                     {t('continueReview')}
                   </Link>
                 </Button>
@@ -712,8 +748,12 @@ export default function DashboardPage() {
               </Button>
             </div>
             <label className="mt-4 flex items-center gap-2 text-sm text-ink">
-              <input type="checkbox" checked={discussionEmails} disabled={emailPrefBusy}
-                onChange={(event) => setDiscussionEmails(event.target.checked)} />
+              <input
+                type="checkbox"
+                checked={discussionEmails}
+                disabled={emailPrefBusy}
+                onChange={(event) => setDiscussionEmails(event.target.checked)}
+              />
               {t('discussionEmailPreference')}
             </label>
           </section>
@@ -848,8 +888,13 @@ export default function DashboardPage() {
                               {r.submission?.title ?? t('untitledSubmission')}
                             </p>
                             {r.journal && (
-                              <p className="mt-1 text-xs text-ink/65" dir="auto">
-                                {locale === 'ar' ? r.journal.titleAr : r.journal.titleEn}
+                              <p
+                                className="mt-1 text-xs text-ink/65"
+                                dir="auto"
+                              >
+                                {locale === 'ar'
+                                  ? r.journal.titleAr
+                                  : r.journal.titleEn}
                               </p>
                             )}
                             {dateStr ? (

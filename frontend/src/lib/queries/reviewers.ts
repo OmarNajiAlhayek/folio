@@ -60,7 +60,6 @@ export type ReviewerRecentAssignment = {
   submittedAt: string | null;
   recommendation: string | null;
   journal: { slug: string; titleEn: string; titleAr: string } | null;
-  /** Null when the manuscript is in a journal the caller does not edit. */
   submission: { slug: string | null; title: string } | null;
 };
 

@@ -57,6 +57,10 @@ export const ROUTE_ACCESS_RULES: Array<{
     permissions: PERMISSION_SLUGS.SEARCH_CURATE,
   },
   {
+    pattern: /^\/reviewers(\/|$)/,
+    permissions: PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
+  },
+  {
     pattern: /^\/editor(\/|$)/,
     permissions: PERMISSION_SLUGS.SUBMISSION_VIEW_EDITOR_QUEUE,
   },

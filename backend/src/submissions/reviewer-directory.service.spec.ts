@@ -1,4 +1,4 @@
-import type { Repository } from 'typeorm';
+import type { FindManyOptions, Repository } from 'typeorm';
 import type { Submission } from '../entities/submission.entity';
 import type { ReviewAssignment } from '../entities/review-assignment.entity';
 import type { User } from '../entities/user.entity';
@@ -54,6 +54,7 @@ function aggregate(
     declined: 0,
     completed: 0,
     active: 0,
+    overdue: 0,
     avgDaysToRespond: null,
     avgDaysToComplete: null,
     dueTracked: 0,
@@ -69,19 +70,28 @@ function build(opts: {
   onSubmission?: Array<{ reviewerId: string; status: string }>;
   recent?: unknown[];
   editorJournals?: string[];
+  accessError?: Error;
 }) {
-  const query = jest.fn((sql: string) => {
-    if (sql.includes('GROUP BY a.reviewer_id')) {
-      return Promise.resolve(opts.aggregates ?? []);
-    }
-    if (sql.includes('GROUP BY r.recommendation')) {
-      return Promise.resolve([{ recommendation: 'accept', n: 2 }]);
-    }
-    return Promise.resolve(opts.recent ?? []);
-  });
+  const query = jest.fn<Promise<unknown[]>, [sql: string, params?: unknown[]]>(
+    (sql) => {
+      if (sql.includes('GROUP BY a.reviewer_id')) {
+        return Promise.resolve(opts.aggregates ?? []);
+      }
+      if (sql.includes('GROUP BY reviewer_id')) {
+        return Promise.resolve(opts.aggregates ?? []);
+      }
+      if (sql.includes('GROUP BY r.recommendation')) {
+        return Promise.resolve([{ recommendation: 'accept', n: 2 }]);
+      }
+      return Promise.resolve(opts.recent ?? []);
+    },
+  );
+  const find = jest
+    .fn<Promise<unknown[]>, [FindManyOptions<ReviewAssignment>]>()
+    .mockResolvedValue(opts.onSubmission ?? []);
   const assignmentsRepo = {
     query,
-    find: jest.fn().mockResolvedValue(opts.onSubmission ?? []),
+    find,
   } as unknown as Repository<ReviewAssignment>;
   const usersRepo = {
     find: jest.fn().mockResolvedValue(opts.pool),
@@ -105,15 +115,22 @@ function build(opts: {
   } as unknown as JournalMembershipService;
   const access = {
     getBySlugOrThrow: jest.fn().mockResolvedValue(submission),
-    assertCanRead: jest.fn().mockResolvedValue(undefined),
+    assertEditorQueueSubmissionVisible: jest.fn(),
+    assertStaffSubmissionScope: jest.fn().mockImplementation(() => {
+      if (opts.accessError) throw opts.accessError;
+    }),
+    editorQueueJournalIds: jest
+      .fn()
+      .mockResolvedValue(opts.editorJournals ?? []),
   } as unknown as SubmissionAccessService;
-  return new ReviewerDirectoryService(
+  const service = new ReviewerDirectoryService(
     usersRepo,
     assignmentsRepo,
     rbac,
     memberships,
     access,
   );
+  return { service, query, find };
 }
 
 describe('toReviewerStatsSummary', () => {
@@ -153,7 +170,7 @@ describe('toReviewerStatsSummary', () => {
 
 describe('ReviewerDirectoryService.listForSubmission', () => {
   it('gives each reviewer their load, limit and block reason', async () => {
-    const service = build({
+    const { service } = build({
       pool: [
         reviewer('free'),
         reviewer('full', { reviewerMaxActiveReviews: 2 }),
@@ -190,7 +207,7 @@ describe('ReviewerDirectoryService.listForSubmission', () => {
   });
 
   it('lets a reviewer who declined this manuscript be invited again', async () => {
-    const service = build({
+    const { service } = build({
       pool: [reviewer('declined-before')],
       onSubmission: [{ reviewerId: 'declined-before', status: 'declined' }],
     });
@@ -200,7 +217,7 @@ describe('ReviewerDirectoryService.listForSubmission', () => {
   });
 
   it('blocks a reviewer who already completed a review in this round', async () => {
-    const service = build({
+    const { service } = build({
       pool: [reviewer('done')],
       onSubmission: [{ reviewerId: 'done', status: 'completed' }],
     });
@@ -209,13 +226,11 @@ describe('ReviewerDirectoryService.listForSubmission', () => {
   });
 
   it('only looks at assignments from the current review round', async () => {
-    const service = build({ pool: [reviewer('r1')] });
+    const { service, find } = build({ pool: [reviewer('r1')] });
     await service.listForSubmission('paper-one', editor);
-    const repo = (service as unknown as {
-      assignmentsRepo: { find: jest.Mock };
-    }).assignmentsRepo;
-    const where = repo.find.mock.calls[0][0].where as { round: number };
-    expect(where.round).toBe(submission.revisionRound ?? 0);
+    expect(find.mock.calls[0][0].where).toMatchObject({
+      round: submission.revisionRound ?? 0,
+    });
   });
 });
 
@@ -241,30 +256,57 @@ describe('ReviewerDirectoryService.getReviewerDetail', () => {
     journalTitleAr: journalId,
   });
 
-  it("shows titles only from the caller's journals and this manuscript", async () => {
-    const service = build({
+  it('scopes picker queries to the manuscript journal even for a multi-journal chief', async () => {
+    const { service, query } = build({
       pool: [reviewer('r1')],
-      editorJournals: ['journal-b'],
-      recent: [
-        recentRow('sub-1', 'journal-a', 'This manuscript'),
-        recentRow('sub-2', 'journal-b', 'Own journal'),
-        recentRow('sub-3', 'journal-c', 'Someone else’s journal'),
-      ],
+      editorJournals: ['journal-a', 'journal-b'],
+      recent: [recentRow('sub-1', 'journal-a', 'This manuscript')],
     });
 
     const detail = await service.getReviewerDetail('paper-one', 'r1', editor);
 
-    expect(detail.recent.map((r) => r.submission?.title ?? null)).toEqual([
+    expect(detail.recent.map((r) => r.submission?.title)).toEqual([
       'This manuscript',
-      'Own journal',
-      null,
     ]);
-    expect(detail.recent[2].journal?.slug).toBe('journal-c');
     expect(detail.recommendations).toEqual({ accept: 2 });
+    const calls = query.mock.calls;
+    expect(calls.filter(([sql]) => sql.includes('s.journal_id'))).toHaveLength(
+      3,
+    );
+    for (const [sql, params] of calls.filter(([sql]) =>
+      sql.includes('s.journal_id'),
+    )) {
+      expect(params).toContain('journal-a');
+      expect(params).not.toContain('journal-b');
+      expect(sql).not.toContain('section_editor_assignments');
+    }
+  });
+
+  it('scopes section-editor queries to their assigned submissions', async () => {
+    const { service, query } = build({ pool: [reviewer('r1')] });
+    await service.getReviewerDetail('paper-one', 'r1', {
+      ...editor,
+      roleSlugs: ['section_editor'],
+    });
+    const calls = query.mock.calls;
+    expect(
+      calls.filter(([sql]) => sql.includes('section_editor_assignments')),
+    ).toHaveLength(3);
+  });
+
+  it('requires editorial scope even when the caller can read the manuscript as its author', async () => {
+    const error = new Error('author conflict');
+    const { service } = build({ pool: [reviewer('r1')], accessError: error });
+    await expect(service.listForSubmission('paper-one', editor)).rejects.toBe(
+      error,
+    );
+    await expect(
+      service.getReviewerDetail('paper-one', 'r1', editor),
+    ).rejects.toBe(error);
   });
 
   it('is not found for an unknown reviewer', async () => {
-    const service = build({ pool: [] });
+    const { service } = build({ pool: [] });
     await expect(
       service.getReviewerDetail('paper-one', 'nobody', editor),
     ).rejects.toMatchObject({ status: 404 });

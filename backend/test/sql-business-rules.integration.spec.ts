@@ -12,6 +12,8 @@ import { PatchResearcherProfileDto } from '../src/auth/dto/patch-researcher-prof
 import { validate } from 'class-validator';
 import { ReviewAssignment } from '../src/entities/review-assignment.entity';
 import { ReviewerDirectoryService } from '../src/submissions/reviewer-directory.service';
+import { JournalReviewersService } from '../src/submissions/journal-reviewers.service';
+import { reviewerHistoryScope } from '../src/submissions/reviewer-history-scope';
 import { PatchReminderPolicyDto } from '../src/admin-email/dto/patch-reminder-policy.dto';
 import { EDITORIAL_BOARD_ROLES } from '../src/entities/editorial-board-member.entity';
 import { EditorialBoardMemberDto } from '../src/journals/dto/editorial-board.dto';
@@ -219,48 +221,218 @@ const enabled =
     },
   );
 
-  it('counts exact deadlines, late reviews, reviews without deadlines and active assignments', async () => {
+  it('scopes reviewer workload, metrics and paginated history on real assignments', async () => {
     const reviewer = randomUUID();
+    const former = randomUUID();
+    const newMember = randomUUID();
+    const actor = {
+      sub: randomUUID(),
+      email: 'editor@example.test',
+      roleSlugs: ['editor'],
+      permissionSlugs: ['submission.view_editor_queue'],
+    };
     await runner.query(`
-      CREATE TEMP TABLE review_assignments (
-        id int PRIMARY KEY, reviewer_id uuid, status varchar,
-        assigned_at timestamptz, responded_at timestamptz, review_due_at timestamptz
+      CREATE TEMP TABLE journals (id text PRIMARY KEY, slug text, title_en text, title_ar text);
+      CREATE TEMP TABLE users (
+        id uuid PRIMARY KEY, display_name text, email text, affiliation text,
+        willing_to_review boolean, reviewer_available boolean, reviewer_unavailable_until date
       );
-      CREATE TEMP TABLE reviews (assignment_id int, submitted_at timestamptz);
+      CREATE TEMP TABLE submissions (
+        id int PRIMARY KEY, journal_id text, status text, author_id uuid,
+        contributors jsonb, title text, slug text
+      );
+      CREATE TEMP TABLE review_assignments (
+        id int PRIMARY KEY, submission_id int, reviewer_id uuid, status varchar,
+        assigned_at timestamptz, responded_at timestamptz, review_due_at timestamptz,
+        response_due_at timestamptz, round int
+      );
+      CREATE TEMP TABLE reviews (assignment_id int, submitted_at timestamptz, recommendation text);
+      CREATE TEMP TABLE section_editor_assignments (submission_id int, section_editor_id uuid);
+      INSERT INTO journals VALUES ('journal-a', 'a', 'Journal A', 'A'), ('journal-b', 'b', 'Journal B', 'B');
     `);
     await runner.query(
       `
+      INSERT INTO submissions VALUES
+        (1, 'journal-a', 'under_review', $1, NULL, 'Local paper', 'local'),
+        (2, 'journal-b', 'under_review', $1, NULL, 'Other journal', 'other'),
+        (3, 'journal-a', 'under_review', $1, NULL, 'Another local paper', 'another'),
+        (4, 'journal-a', 'under_review', $2, NULL, 'Own paper', 'own'),
+        (5, 'journal-a', 'under_review', $1, '[{"email":" EDITOR@EXAMPLE.TEST "}]', 'Contributed', 'contributed'),
+        (6, 'journal-a', 'draft', $1, NULL, 'Draft paper', 'draft')
+      `,
+      [randomUUID(), actor.sub],
+    );
+    await runner.query(
+      'INSERT INTO section_editor_assignments VALUES (1, $1)',
+      [actor.sub],
+    );
+    await runner.query(
+      `
       INSERT INTO review_assignments VALUES
-        (1, $1, 'completed', '2026-01-01', '2026-01-02', '2026-01-03'),
-        (2, $1, 'completed', '2026-01-01', '2026-01-02', '2026-01-03'),
-        (3, $1, 'completed', '2026-01-01', '2026-01-02', NULL),
-        (4, $1, 'invited', '2026-01-01', NULL, NULL),
-        (5, $1, 'accepted', '2026-01-01', NULL, NULL),
-        (6, $1, 'declined', '2026-01-01', NULL, NULL)
+        (1, 1, $1, 'completed', '2026-01-01', '2026-01-02', '2026-01-03', NULL, 0),
+        (2, 1, $1, 'completed', '2026-01-01', '2026-01-02', '2026-01-03', NULL, 1),
+        (3, 1, $1, 'completed', '2026-01-01', '2026-01-02', NULL, NULL, 2),
+        (4, 1, $1, 'invited', '2026-01-01', NULL, NULL, '2026-01-04', 3),
+        (5, 1, $1, 'accepted', '2026-01-01', NULL, NULL, NULL, 4),
+        (6, 1, $1, 'declined', '2026-01-01', NULL, NULL, NULL, 5),
+        (7, 2, $1, 'invited', '2026-01-02', NULL, NULL, NULL, 0),
+        (8, 2, $1, 'completed', '2026-01-02', NULL, NULL, NULL, 1),
+        (9, 3, $1, 'completed', '2026-01-02', NULL, NULL, NULL, 0),
+        (10, 4, $1, 'declined', '2026-01-02', NULL, NULL, NULL, 0),
+        (11, 5, $1, 'declined', '2026-01-02', NULL, NULL, NULL, 0),
+        (12, 6, $1, 'declined', '2026-01-02', NULL, NULL, NULL, 0),
+        (13, 1, $1, 'accepted', '2026-01-01', NULL, now() - interval '1 minute', NULL, 6)
     `,
       [reviewer],
     );
     await runner.query(`
       INSERT INTO reviews VALUES
-        (1, '2026-01-03'), (2, '2026-01-03 00:00:01Z'), (3, '2026-01-03');
+        (1, '2026-01-03', 'accept'), (2, '2026-01-03 00:00:01Z', 'accept'),
+        (3, '2026-01-03', 'accept'), (8, '2026-01-03', 'reject'),
+        (9, '2026-01-03', 'minor_revision');
     `);
-    const service = new ReviewerDirectoryService(
-      {} as never,
-      { query: runner.query.bind(runner) } as Repository<ReviewAssignment>,
-      {} as never,
-      {} as never,
-      {} as never,
+    await runner.query(
+      `INSERT INTO users VALUES
+        ($1, 'Alice', 'alice@example.test', NULL, true, true, NULL),
+        ($2, 'Former Reviewer', 'past@example.test', NULL, false, false, NULL),
+        ($3, 'New Reviewer', 'new@example.test', NULL, false, true, NULL)`,
+      [reviewer, former, newMember],
     );
+    await runner.query(
+      `INSERT INTO review_assignments
+       SELECT id, 1, $1, 'declined', '2026-01-01', NULL, NULL, NULL, id - 20
+       FROM generate_series(20, 45) AS id`,
+      [former],
+    );
+    const assignments = {
+      query: runner.query.bind(runner),
+      find: jest.fn().mockResolvedValue([]),
+    } as unknown as Repository<ReviewAssignment>;
+    const staffJournals = jest.fn().mockResolvedValue(['journal-a']);
+    const access = {
+      editorQueueJournalIds: staffJournals,
+      getBySlugOrThrow: jest
+        .fn()
+        .mockResolvedValue({ id: 1, journalId: 'journal-a' }),
+      assertStaffSubmissionScope: jest.fn(),
+      assertEditorQueueSubmissionVisible: jest.fn(),
+    } as never;
+    const memberships = {
+      listUserIdsForJournal: jest.fn().mockResolvedValue([reviewer, newMember]),
+    } as never;
+    const service = new ReviewerDirectoryService(
+      {
+        findOne: jest
+          .fn()
+          .mockResolvedValue({ id: reviewer, reviewerAvailable: true }),
+      } as never,
+      assignments,
+      { userHasPermission: jest.fn().mockResolvedValue(true) } as never,
+      memberships,
+      access,
+    );
+    const scope = reviewerHistoryScope('journal-a', actor, true);
     expect(
-      (await service.loadAggregates([reviewer])).get(reviewer),
+      (await service.loadAggregates([reviewer], scope)).get(reviewer),
     ).toMatchObject({
-      accepted: 4,
-      completed: 3,
+      invitations: 8,
+      accepted: 6,
+      completed: 4,
       declined: 1,
-      active: 2,
+      active: 3,
+      overdue: 1,
       dueTracked: 2,
       onTime: 1,
     });
+    const chief = await service.getReviewerDetail('local', reviewer, actor);
+    expect(chief.capacity.active).toBe(4);
+    expect(chief.recommendations).toEqual({ accept: 3, minor_revision: 1 });
+    expect(new Set(chief.recent.map((item) => item.submission?.slug))).toEqual(
+      new Set(['local', 'another']),
+    );
+
+    staffJournals.mockResolvedValue([]);
+    const section = await service.getReviewerDetail('local', reviewer, {
+      ...actor,
+      roleSlugs: ['section_editor'],
+    });
+    expect(section.stats).toMatchObject({
+      invitations: 7,
+      completed: 3,
+      avgDaysToComplete: 1,
+    });
+    expect(section.recommendations).toEqual({ accept: 3 });
+    expect(
+      section.recent.every((item) => item.submission?.slug === 'local'),
+    ).toBe(true);
+
+    const journalReviewers = new JournalReviewersService(
+      {
+        find: jest.fn().mockResolvedValue([{ slug: 'a' }, { slug: 'b' }]),
+        findOneBy: jest.fn(({ slug }: { slug: string }) =>
+          ['a', 'b'].includes(slug) ? { id: `journal-${slug}` } : null,
+        ),
+      } as never,
+      assignments,
+      memberships,
+      access,
+      service,
+    );
+    await expect(
+      journalReviewers.listReviewers('a', actor),
+    ).rejects.toMatchObject({ status: 403 });
+    staffJournals.mockResolvedValue(['journal-a']);
+    await expect(
+      journalReviewers.listReviewers('b', actor),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      journalReviewers.listReviewers('unknown', actor),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      journalReviewers.getReviewer('a', randomUUID(), actor),
+    ).rejects.toMatchObject({ status: 404 });
+    const manager = { ...actor, roleSlugs: ['journal_manager'] };
+    const directory = await journalReviewers.listReviewers('a', manager);
+    expect(directory.total).toBe(3);
+    expect(directory.items).toMatchObject([
+      {
+        id: reviewer,
+        currentMember: true,
+        stats: { completed: 4, overdue: 1 },
+      },
+      { id: former, currentMember: false, stats: { declined: 26 } },
+      {
+        id: newMember,
+        currentMember: true,
+        willingToReview: false,
+        stats: { invitations: 0 },
+      },
+    ]);
+    expect(
+      (
+        await journalReviewers.listReviewers('a', actor, 1, 'PAST@EXAMPLE')
+      ).items.map(({ id }) => id),
+    ).toEqual([former]);
+    staffJournals.mockResolvedValue(['journal-a', 'journal-b']);
+    expect(
+      (await journalReviewers.listJournals(actor)).map(({ slug }) => slug),
+    ).toEqual(['a', 'b']);
+    const history = await journalReviewers.getReviewer('a', reviewer, manager);
+    expect(history.history.items).toHaveLength(8);
+    expect(history.history.items[1]).toMatchObject({ round: 6, overdue: true });
+    const first = await journalReviewers.getReviewer('a', former, actor);
+    const second = await journalReviewers.getReviewer('a', former, actor, 2);
+    expect(first.history).toMatchObject({ pageSize: 25, total: 26 });
+    expect(first.history.items).toHaveLength(25);
+    expect(
+      second.history.items.map(({ assignmentId }) => assignmentId),
+    ).toEqual([20]);
+    expect(
+      first.history.items.some(
+        ({ assignmentId }) =>
+          assignmentId === second.history.items[0].assignmentId,
+      ),
+    ).toBe(false);
   });
 
   it.each([0, 1, 50, 51])(
@@ -275,9 +447,11 @@ const enabled =
         (error) => error.property === 'reviewerMaxActiveReviews',
       );
       expect(valid).toBe(value >= 1 && value <= 50);
+      const id = randomUUID();
       const write = runner.query(
-        'INSERT INTO public.users (id, email, display_name, reviewer_max_active_reviews) VALUES ($1, $2, $3, $4)',
-        [randomUUID(), `${randomUUID()}@example.test`, 'Test', value],
+        `INSERT INTO public.users (id, email, display_name, reviewer_max_active_reviews, profile_slug)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [id, `${id}@example.test`, 'Test', value, `reviewer-${id}`],
       );
       if (valid) await expect(write).resolves.toBeDefined();
       else

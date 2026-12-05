@@ -136,10 +136,12 @@ export function ReviewerLoadMeter({
 }) {
   const t = useTranslations('ReviewerBrowser');
   const level = reviewerLoadLevel(capacity);
-  const label =
-    capacity.max == null
-      ? t('loadUnlimited', { active: capacity.active })
-      : t('load', { active: capacity.active, max: capacity.max });
+  const label = t('loadAcrossFolio', {
+    load:
+      capacity.max == null
+        ? t('loadUnlimited', { active: capacity.active })
+        : t('load', { active: capacity.active, max: capacity.max }),
+  });
 
   return (
     <div className={cn('min-w-0', className)}>
