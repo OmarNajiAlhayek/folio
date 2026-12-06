@@ -4,7 +4,11 @@ import {
   normalizeRequestId,
 } from '@folio/shared/observability';
 import { createLogMixin } from './log-mixin';
-import { redactSensitiveHeaders, type HeaderBag } from './redact-headers';
+import {
+  isPasswordResetPath,
+  redactSensitiveHeaders,
+  type HeaderBag,
+} from './redact-headers';
 import { resolveLogFormat, resolveLogLevel } from './observability-env';
 
 export type ConfigReader = {
@@ -79,16 +83,20 @@ export function buildFolioLoggerModuleOptions(
         // `["http.req"].headers.cookie` silently stops matching the day that
         // mapping changes, and a redaction that silently stops working is worse
         // than none, because nobody re-checks it.
-        req: (req: LoggedRequest) => ({
-          id: req.id,
-          method: req.method,
-          url: req.url,
-          query: req.query,
-          params: req.params,
-          headers: redactSensitiveHeaders(req.headers),
-          remoteAddress: req.remoteAddress,
-          remotePort: req.remotePort,
-        }),
+        req: (req: LoggedRequest) => {
+          const path = req.url?.split('?', 1)[0];
+          const passwordReset = isPasswordResetPath(path);
+          return {
+            id: req.id,
+            method: req.method,
+            url: passwordReset ? path : req.url,
+            query: passwordReset ? undefined : req.query,
+            params: req.params,
+            headers: redactSensitiveHeaders(req.headers),
+            remoteAddress: req.remoteAddress,
+            remotePort: req.remotePort,
+          };
+        },
         // `set-cookie` on the response to /auth/login and /auth/refresh carries
         // freshly minted tokens, so the response side needs this as much as the
         // request side.

@@ -2,6 +2,7 @@ import { HttpException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { FindOperator } from 'typeorm';
 import { AuthChallenge } from '../entities/auth-challenge.entity';
 import { AuthChallengesService } from './auth-challenges.service';
 import { hashAuthSecret } from './auth-challenge-secret.util';
@@ -10,6 +11,19 @@ describe('AuthChallengesService', () => {
   let service: AuthChallengesService;
   const rows: AuthChallenge[] = [];
   let idCounter = 0;
+
+  function matchesWhere(row: AuthChallenge, where: Record<string, unknown>) {
+    return Object.entries(where).every(([key, value]) => {
+      const cell = row[key as keyof AuthChallenge];
+      if (value instanceof FindOperator) {
+        if (value.type === 'isNull') return cell == null;
+        if (value.type === 'moreThan' && cell instanceof Date) {
+          return cell > (value.value as Date);
+        }
+      }
+      return cell === value;
+    });
+  }
 
   const repo = {
     create: jest.fn((partial: Partial<AuthChallenge>) => ({
@@ -30,27 +44,7 @@ describe('AuthChallengesService', () => {
         where: Record<string, unknown>;
         order?: Record<string, string>;
       }) => {
-        const matches = rows.filter((row) => {
-          for (const [key, value] of Object.entries(opts.where)) {
-            const cell = (row as Record<string, unknown>)[key];
-            if (
-              value &&
-              typeof value === 'object' &&
-              '_type' in value &&
-              (value as { _type: string })._type === 'isNull'
-            ) {
-              if (cell != null) return false;
-              continue;
-            }
-            if (value === null && cell != null) {
-              return false;
-            }
-            if (value !== null && cell !== value) {
-              return false;
-            }
-          }
-          return true;
-        });
+        const matches = rows.filter((row) => matchesWhere(row, opts.where));
         if (opts.order?.createdAt === 'DESC') {
           matches.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
         }
@@ -59,14 +53,9 @@ describe('AuthChallengesService', () => {
     ),
     update: jest.fn(
       (where: Record<string, unknown>, patch: Partial<AuthChallenge>) => {
-        for (const row of rows) {
-          let ok = true;
-          for (const [key, value] of Object.entries(where)) {
-            if ((row as Record<string, unknown>)[key] !== value) ok = false;
-          }
-          if (ok) Object.assign(row, patch);
-        }
-        return Promise.resolve();
+        const matches = rows.filter((row) => matchesWhere(row, where));
+        matches.forEach((row) => Object.assign(row, patch));
+        return Promise.resolve({ affected: matches.length });
       },
     ),
     count: jest.fn(() => Promise.resolve(0)),
@@ -125,10 +114,11 @@ describe('AuthChallengesService', () => {
 
   it('consumes password reset token once', async () => {
     const created = await service.createPasswordResetToken('user-1');
-    const userId = await service.consumeResetToken(created.resetToken);
-    expect(userId).toBe('user-1');
+    if (!created) throw new Error('Expected a reset token');
+    const userId = await service.validateResetToken(created.resetToken);
+    await service.consumeResetToken(created.resetToken, userId);
     await expect(
-      service.consumeResetToken(created.resetToken),
+      service.consumeResetToken(created.resetToken, userId),
     ).rejects.toBeInstanceOf(HttpException);
   });
 });

@@ -3,7 +3,7 @@ import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Cron } from '@nestjs/schedule';
-import { IsNull, LessThan, Not, Repository } from 'typeorm';
+import { EntityManager, IsNull, LessThan, Not, Repository } from 'typeorm';
 import { RefreshSession } from '../entities/refresh-session.entity';
 import { RevokedTokensService } from './revoked-tokens.service';
 import { parseDurationMs } from './parse-duration.util';
@@ -182,15 +182,19 @@ export class RefreshSessionsService {
     return true;
   }
 
-  async revokeAllForUser(userId: string): Promise<number> {
-    const sessions = await this.repo.find({
+  async revokeAllForUser(
+    userId: string,
+    manager?: EntityManager,
+  ): Promise<number> {
+    const repo = manager?.getRepository(RefreshSession) ?? this.repo;
+    const sessions = await repo.find({
       where: { userId, revokedAt: IsNull() },
     });
     const now = new Date();
     let count = 0;
     for (const session of sessions) {
       if (session.expiresAt < now) continue;
-      await this.revokeSessionRow(session);
+      await this.revokeSessionRow(session, manager);
       count += 1;
     }
     return count;
@@ -255,16 +259,21 @@ export class RefreshSessionsService {
     }
   }
 
-  private async revokeSessionRow(session: RefreshSession): Promise<void> {
+  private async revokeSessionRow(
+    session: RefreshSession,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const repo = manager?.getRepository(RefreshSession) ?? this.repo;
     if (!session.revokedAt) {
       session.revokedAt = new Date();
-      await this.repo.save(session);
+      await repo.save(session);
     }
     const accessExpiresAt = new Date(Date.now() + this.accessTtlMs());
     await this.revokedTokens.revoke(
       session.accessJti,
       session.userId,
       accessExpiresAt,
+      manager,
     );
   }
 }

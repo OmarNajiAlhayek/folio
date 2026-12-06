@@ -16,7 +16,12 @@ export type RedactedPayload = {
   [key: string]: unknown;
 };
 
-const PII_FIELDS = new Set(['reviewer', 'invitedBy', 'messageForAuthor']);
+const REDACTED_FIELDS = new Set([
+  'reviewer',
+  'invitedBy',
+  'messageForAuthor',
+  'resetUrl',
+]);
 const KEEP_FIELDS = new Set([
   'type',
   'idempotencyKey',
@@ -34,7 +39,7 @@ export function redactEventPayload(payload: unknown): RedactedPayload {
   const out: RedactedPayload = {};
   const src = payload as Record<string, unknown>;
   for (const [key, value] of Object.entries(src)) {
-    if (PII_FIELDS.has(key)) {
+    if (REDACTED_FIELDS.has(key)) {
       out[key] = '[redacted]' as never;
       continue;
     }

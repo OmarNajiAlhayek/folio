@@ -140,6 +140,7 @@ describe('RefreshSessionsService', () => {
       'access-jti-1',
       'user-1',
       expect.any(Date),
+      undefined,
     );
   });
 
@@ -154,11 +155,13 @@ describe('RefreshSessionsService', () => {
       'access-jti-a',
       'user-1',
       expect.any(Date),
+      undefined,
     );
     expect(revokedTokens.revoke).toHaveBeenCalledWith(
       'access-jti-b',
       'user-1',
       expect.any(Date),
+      undefined,
     );
     const stillActive = [...rows.values()].filter(
       (r) => r.userId === 'user-1' && !r.revokedAt,

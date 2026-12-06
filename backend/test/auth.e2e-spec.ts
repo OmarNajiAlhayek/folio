@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import cookieParser from 'cookie-parser';
@@ -13,6 +14,7 @@ import {
 } from '../src/auth/auth-cookie.util';
 import { encodeOAuthState } from '../src/auth/oauth-state.util';
 import { orcidCheckCharacter } from '../src/auth/orcid-id.util';
+import { RevokedTokensService } from '../src/auth/revoked-tokens.service';
 import { OutboundEvent } from '../src/entities/outbound-event.entity';
 import { ROUTING_KEY } from '@folio/shared/contracts/email-events';
 
@@ -300,24 +302,58 @@ describe('Auth sessions (e2e)', () => {
     expect(welcomeRow?.payload?.user?.email).toBe(email);
   });
 
-  it('forgot-password flow resets password and revokes prior refresh token', async () => {
+  it('forgot-password flow hides cooldowns, rolls back failures, and accepts a reset link once', async () => {
     const email = `reset-e2e-${Date.now()}@folio.local`;
     const password = 'TestPass123!';
     const newPassword = 'NewPass456!';
+    app.get(ConfigService).set('AUTH_OTP_RESEND_COOLDOWN_MS', '60000');
 
     const registerRes = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
       .send({ email, password, displayName: 'Reset E2E', orcid: testOrcid() })
       .expect(201);
-    const refreshToken = (registerRes.body as { refreshToken: string })
-      .refreshToken;
+    const { refreshToken, accessToken } = registerRes.body as {
+      refreshToken: string;
+      accessToken: string;
+    };
 
     await request(app.getHttpServer())
       .post('/api/v1/auth/forgot-password')
       .send({ email })
-      .expect(200);
+      .expect(200, { ok: true });
 
     const token = await latestResetToken(outboxRepo);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/forgot-password')
+      .send({ email })
+      .expect(200, { ok: true });
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/forgot-password')
+      .send({ email: `unknown-${email}` })
+      .expect(200, { ok: true });
+    expect(await latestResetToken(outboxRepo)).toBe(token);
+
+    const revoke = jest.spyOn(app.get(RevokedTokensService), 'revoke');
+    revoke.mockRejectedValueOnce(
+      new Error('Simulated session revocation failure'),
+    );
+    try {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/reset-password')
+        .send({ token, password: newPassword })
+        .expect(500);
+    } finally {
+      revoke.mockRestore();
+    }
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email, password: newPassword })
+      .expect(401);
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
 
     await request(app.getHttpServer())
       .get(
@@ -325,10 +361,19 @@ describe('Auth sessions (e2e)', () => {
       )
       .expect(200);
 
+    const attemptReset = () =>
+      request(app.getHttpServer())
+        .post('/api/v1/auth/reset-password')
+        .send({ token, password: newPassword });
+    const responses = await Promise.all([attemptReset(), attemptReset()]);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      201, 400,
+    ]);
+
     await request(app.getHttpServer())
-      .post('/api/v1/auth/reset-password')
-      .send({ token, password: newPassword })
-      .expect(201);
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(401);
 
     await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')

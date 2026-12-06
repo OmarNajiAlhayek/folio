@@ -84,7 +84,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
         err: exception,
         [LOG_FIELDS.requestId]: requestId,
         method: req.method,
-        path: req.url,
+        path: req.path,
       },
       'unhandled exception',
     );

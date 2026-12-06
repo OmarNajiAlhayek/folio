@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, MoreThan, Repository } from 'typeorm';
+import { EntityManager, IsNull, MoreThan, Repository } from 'typeorm';
 import {
   AuthChallenge,
   type AuthChallengePurpose,
@@ -71,8 +71,18 @@ export class AuthChallengesService {
   async createEmailVerificationOtp(
     userId: string,
   ): Promise<CreatedEmailVerification> {
-    await this.assertCanSend(userId, 'email_verification');
-    await this.invalidateActive(userId, 'email_verification');
+    const limitMessage = await this.sendLimitMessage(
+      this.repo,
+      userId,
+      'email_verification',
+    );
+    if (limitMessage) {
+      throw new HttpException(
+        { message: limitMessage, code: 'OTP_RESEND_COOLDOWN' },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    await this.invalidateActive(this.repo, userId, 'email_verification');
 
     const otpCode = generateOtpCode();
     const now = new Date();
@@ -91,14 +101,18 @@ export class AuthChallengesService {
 
   async createPasswordResetToken(
     userId: string,
-  ): Promise<CreatedPasswordReset> {
-    await this.assertCanSend(userId, 'password_reset');
-    await this.invalidateActive(userId, 'password_reset');
+    manager?: EntityManager,
+  ): Promise<CreatedPasswordReset | null> {
+    const repo = manager?.getRepository(AuthChallenge) ?? this.repo;
+    if (await this.sendLimitMessage(repo, userId, 'password_reset')) {
+      return null;
+    }
+    await this.invalidateActive(repo, userId, 'password_reset');
 
     const resetToken = generateResetToken();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + this.resetTtlMs());
-    const row = this.repo.create({
+    const row = repo.create({
       userId,
       purpose: 'password_reset',
       secretHash: hashAuthSecret(resetToken),
@@ -106,7 +120,7 @@ export class AuthChallengesService {
       consumedAt: null,
       attemptCount: 0,
     });
-    const saved = await this.repo.save(row);
+    const saved = await repo.save(row);
     return { challengeId: saved.id, resetToken, expiresAt };
   }
 
@@ -167,32 +181,31 @@ export class AuthChallengesService {
   async validateResetToken(token: string): Promise<string> {
     const userId = await this.lookupResetUserId(token);
     if (!userId) {
-      throw new BadRequestException({
-        message: 'Invalid or expired reset link',
-        code: 'INVALID_RESET_TOKEN',
-      });
+      throw invalidResetToken();
     }
     return userId;
   }
 
-  async consumeResetToken(token: string): Promise<string> {
-    const hash = hashAuthSecret(token.trim());
-    const challenge = await this.repo.findOne({
-      where: {
+  async consumeResetToken(
+    token: string,
+    userId: string,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const repo = manager?.getRepository(AuthChallenge) ?? this.repo;
+    const now = new Date();
+    const result = await repo.update(
+      {
+        userId,
         purpose: 'password_reset',
-        secretHash: hash,
+        secretHash: hashAuthSecret(token.trim()),
         consumedAt: IsNull(),
+        expiresAt: MoreThan(now),
       },
-    });
-    if (!challenge || challenge.expiresAt < new Date()) {
-      throw new BadRequestException({
-        message: 'Invalid or expired reset link',
-        code: 'INVALID_RESET_TOKEN',
-      });
+      { consumedAt: now },
+    );
+    if (result.affected !== 1) {
+      throw invalidResetToken();
     }
-    challenge.consumedAt = new Date();
-    await this.repo.save(challenge);
-    return challenge.userId;
   }
 
   private async lookupResetUserId(token: string): Promise<string | null> {
@@ -204,7 +217,7 @@ export class AuthChallengesService {
         consumedAt: IsNull(),
       },
     });
-    if (!challenge || challenge.expiresAt < new Date()) {
+    if (!challenge || challenge.expiresAt <= new Date()) {
       return null;
     }
     return challenge.userId;
@@ -221,39 +234,35 @@ export class AuthChallengesService {
   }
 
   private async invalidateActive(
+    repo: Repository<AuthChallenge>,
     userId: string,
     purpose: AuthChallengePurpose,
   ): Promise<void> {
     const now = new Date();
-    await this.repo.update(
+    await repo.update(
       { userId, purpose, consumedAt: IsNull() },
       { consumedAt: now },
     );
   }
 
-  private async assertCanSend(
+  private async sendLimitMessage(
+    repo: Repository<AuthChallenge>,
     userId: string,
     purpose: AuthChallengePurpose,
-  ): Promise<void> {
-    const latest = await this.repo.findOne({
+  ): Promise<string | null> {
+    const latest = await repo.findOne({
       where: { userId, purpose },
       order: { createdAt: 'DESC' },
     });
     if (latest) {
       const elapsed = Date.now() - latest.createdAt.getTime();
       if (elapsed < this.resendCooldownMs()) {
-        throw new HttpException(
-          {
-            message: 'Please wait before requesting another code',
-            code: 'OTP_RESEND_COOLDOWN',
-          },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
+        return 'Please wait before requesting another code';
       }
     }
 
     const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    const recentCount = await this.repo.count({
+    const recentCount = await repo.count({
       where: {
         userId,
         purpose,
@@ -261,13 +270,15 @@ export class AuthChallengesService {
       },
     });
     if (recentCount >= this.maxSendsPerHour()) {
-      throw new HttpException(
-        {
-          message: 'Too many requests. Try again later.',
-          code: 'OTP_RESEND_COOLDOWN',
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      return 'Too many requests. Try again later.';
     }
+    return null;
   }
+}
+
+export function invalidResetToken(): BadRequestException {
+  return new BadRequestException({
+    message: 'Invalid or expired reset link',
+    code: 'INVALID_RESET_TOKEN',
+  });
 }

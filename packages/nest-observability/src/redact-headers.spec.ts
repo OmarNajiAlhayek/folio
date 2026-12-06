@@ -125,6 +125,20 @@ describe('folio logger serializers', () => {
     expect(out.statusCode).toBe(200);
   });
 
+  it('omits reset tokens from the URL, parsed query, and referrer', () => {
+    const url = '/api/v1/auth/reset-password/validate';
+    const referer = 'https://journal.damascus.edu/ar/reset-password';
+    const out = serializers().req({
+      url: `${url}?token=SENTINEL`,
+      query: { token: 'SENTINEL' },
+      headers: { referer: `${referer}?token=SENTINEL` },
+    });
+
+    expect(out.url).toBe(url);
+    expect(out.query).toBeUndefined();
+    expect(out.headers).toEqual({ referer });
+  });
+
   it('falls back to getHeaders() when the response exposes no headers object', () => {
     const out = serializers().res({
       statusCode: 204,

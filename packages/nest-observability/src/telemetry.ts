@@ -1,4 +1,9 @@
-import { context, diag, DiagConsoleLogger, DiagLogLevel } from '@opentelemetry/api';
+import {
+  context,
+  diag,
+  DiagConsoleLogger,
+  DiagLogLevel,
+} from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { GrpcInstrumentation } from '@opentelemetry/instrumentation-grpc';
@@ -53,7 +58,19 @@ export function initTelemetry(options: InitTelemetryOptions): void {
     }),
     traceExporter,
     instrumentations: [
-      new HttpInstrumentation(),
+      new HttpInstrumentation({
+        // Keep the instrumentation defaults and include Folio's reset token.
+        redactedQueryParamsServer: [
+          'sig',
+          'Signature',
+          'AWSAccessKeyId',
+          'X-Goog-Signature',
+          'X-Amz-Signature',
+          'X-Amz-Credential',
+          'X-Amz-Security-Token',
+          'token',
+        ],
+      }),
       new GrpcInstrumentation(),
       new PgInstrumentation(),
       // AMQP: manual inject/extract in RabbitMQ wrappers (no amqplib auto-instrumentation).

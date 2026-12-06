@@ -31,6 +31,10 @@ export const SENSITIVE_HEADERS: ReadonlySet<string> = new Set([
 
 export type HeaderBag = Record<string, unknown> | undefined;
 
+export function isPasswordResetPath(path: string | undefined): boolean {
+  return /(?:^|\/)reset-password(?:\/validate)?\/?$/i.test(path ?? '');
+}
+
 /**
  * Returns a copy with every sensitive value replaced. The header name itself is
  * kept, so a log still shows that a request *was* authenticated — only the
@@ -42,7 +46,13 @@ export function redactSensitiveHeaders(headers: HeaderBag): HeaderBag {
   }
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(headers)) {
-    out[key] = SENSITIVE_HEADERS.has(key.toLowerCase()) ? REDACTED : value;
+    const name = key.toLowerCase();
+    if (name === 'referer' && typeof value === 'string') {
+      const path = value.split(/[?#]/, 1)[0];
+      out[key] = isPasswordResetPath(path) ? path : value;
+    } else {
+      out[key] = SENSITIVE_HEADERS.has(name) ? REDACTED : value;
+    }
   }
   return out;
 }

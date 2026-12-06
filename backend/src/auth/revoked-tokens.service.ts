@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Cron } from '@nestjs/schedule';
-import { LessThan, Repository } from 'typeorm';
+import { EntityManager, LessThan, Repository } from 'typeorm';
 import { RevokedToken } from '../entities/revoked-token.entity';
 
 @Injectable()
@@ -11,8 +11,14 @@ export class RevokedTokensService {
     private readonly repo: Repository<RevokedToken>,
   ) {}
 
-  async revoke(jti: string, userId: string, expiresAt: Date): Promise<void> {
-    await this.repo
+  async revoke(
+    jti: string,
+    userId: string,
+    expiresAt: Date,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const repo = manager?.getRepository(RevokedToken) ?? this.repo;
+    await repo
       .createQueryBuilder()
       .insert()
       .into(RevokedToken)
